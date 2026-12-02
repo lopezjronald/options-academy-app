@@ -1443,3 +1443,6 @@ body.oa-landing .oa-next { display: none !important; }
 @media (prefers-reduced-motion: reduce) {
   .oa-coach-ring { transition: none; }
 }
+.routine-steps { display: flex; flex-direction: column; gap: 10px; max-width: 68ch; margin-top: 16px; }
+.routine-step { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--brass-ring); border-radius: 12px; background: var(--card); }
+.routine-step input { margin-top: 4px; width: 18px; height: 18px; flex: none; }

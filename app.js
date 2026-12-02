@@ -749,7 +749,7 @@
   };
 
   // src/state/migrations.js
-  var SCHEMA_VERSION = 3;
+  var SCHEMA_VERSION = 4;
   function migrateV1toV2(v1) {
     return {
       schemaVersion: 2,
@@ -778,6 +778,46 @@
     db2.schemaVersion = 3;
     return db2;
   }
+  function v4Defaults() {
+    return {
+      grandfatheredLessons: {},
+      pathwayChoice: { id: null, goalId: null, setAt: null },
+      pathwayPlacement: {},
+      rules: { currentId: null, versions: [] },
+      checkins: [],
+      mindsetChecks: [],
+      samples: [],
+      mentor: { gate1: null, gate2: null },
+      walkthroughs: {},
+      walkthroughReports: []
+    };
+  }
+  function migrateV3toV4(db2) {
+    const defaults = v4Defaults();
+    for (const p of db2.profiles || []) {
+      if (!p || typeof p !== "object") continue;
+      if (!p.grandfatheredLessons) {
+        p.grandfatheredLessons = {};
+        for (const id of Object.keys(p.lessons || {})) p.grandfatheredLessons[id] = true;
+      }
+      for (const key of Object.keys(defaults)) {
+        if (key === "grandfatheredLessons") continue;
+        if (p[key] == null) p[key] = JSON.parse(JSON.stringify(defaults[key]));
+      }
+      if (Array.isArray(p.journal)) {
+        for (const e of p.journal) {
+          if (!e || typeof e !== "object") continue;
+          if (e.legacy === void 0) e.legacy = true;
+          if (e.reviewComplete === void 0) e.reviewComplete = Boolean(e.legacy && e.status === "closed");
+          if (e.grade === void 0) e.grade = null;
+          if (!Array.isArray(e.mistakeTags)) e.mistakeTags = [];
+          if (!Array.isArray(e.during)) e.during = [];
+        }
+      }
+    }
+    db2.schemaVersion = 4;
+    return db2;
+  }
   function loadDb(storage4) {
     try {
       const v2raw = storage4.getItem("oa.v2");
@@ -795,6 +835,7 @@
   }
   function upgrade(db2) {
     if ((db2.schemaVersion || 0) < 3) migrateV2toV3(db2);
+    if ((db2.schemaVersion || 0) < 4) migrateV3toV4(db2);
     db2.schemaVersion = SCHEMA_VERSION;
     return db2;
   }
@@ -886,13 +927,15 @@
       badges: {},
       games: {},
       days: {},
+      placement: {},
       cash: 1e5,
       positions: [],
       trades: [],
       marks: [],
       journal: [],
       reserved: {},
-      created: Date.now()
+      created: Date.now(),
+      ...v4Defaults()
     };
   }
   function profiles() {
@@ -3331,6 +3374,86 @@
     }
     return out;
   }
+  function mergeById(listA, listB, idOf) {
+    const map = /* @__PURE__ */ new Map();
+    for (const item of [...listB || [], ...listA || []]) {
+      const id = idOf(item);
+      if (id == null) continue;
+      if (!map.has(id)) map.set(id, clone(item));
+    }
+    return map;
+  }
+  function mergeRules(a, b) {
+    const map = mergeById(a?.versions, b?.versions, (v) => v && v.id);
+    const versions = [...map.values()].sort((x, y) => (Number(y.signedAt) || 0) - (Number(x.signedAt) || 0));
+    return { currentId: versions[0]?.id || null, versions };
+  }
+  function mergeCheckins(a, b) {
+    const map = /* @__PURE__ */ new Map();
+    for (const c of [...b || [], ...a || []]) {
+      if (!c || !c.day) continue;
+      const prev = map.get(c.day);
+      if (!prev) {
+        map.set(c.day, clone(c));
+        continue;
+      }
+      const pick = (Number(c.at) || 0) >= (Number(prev.at) || 0) ? c : prev;
+      map.set(c.day, { ...clone(pick), manageOnly: Boolean(prev.manageOnly || c.manageOnly) });
+    }
+    return [...map.values()].sort((x, y) => String(x.day).localeCompare(String(y.day)));
+  }
+  function mergeSamples(a, b) {
+    const rank = { complete: 3, restarted: 2, active: 1 };
+    const map = /* @__PURE__ */ new Map();
+    for (const s2 of [...b || [], ...a || []]) {
+      if (!s2 || !s2.id) continue;
+      const prev = map.get(s2.id);
+      if (!prev) {
+        map.set(s2.id, clone(s2));
+        continue;
+      }
+      const winner = (rank[s2.status] || 0) > (rank[prev.status] || 0) ? s2 : prev;
+      const other = winner === s2 ? prev : s2;
+      const trades = /* @__PURE__ */ new Map();
+      for (const t of [...other.trades || [], ...winner.trades || []]) {
+        if (t && t.journalId) trades.set(t.journalId, clone(t));
+      }
+      const thoughts = [.../* @__PURE__ */ new Set([...other.thoughts || [], ...winner.thoughts || []])];
+      map.set(s2.id, { ...clone(winner), trades: [...trades.values()], thoughts });
+    }
+    return [...map.values()];
+  }
+  function mergeJournal(a, b) {
+    const map = /* @__PURE__ */ new Map();
+    const extras = [];
+    for (const e of [...b || [], ...a || []]) {
+      if (!e || typeof e !== "object") continue;
+      if (typeof e.id !== "string") {
+        extras.push(clone(e));
+        continue;
+      }
+      const prev = map.get(e.id);
+      if (!prev) {
+        map.set(e.id, clone(e));
+        continue;
+      }
+      const prevAt = Number(prev.gradeSavedAt) || 0;
+      const nextAt = Number(e.gradeSavedAt) || 0;
+      if (nextAt > prevAt) map.set(e.id, clone(e));
+    }
+    const out = [...map.values(), ...extras];
+    const droppable = (e) => e.legacy && e.status === "closed" && e.reviewComplete;
+    while (out.length > 500) {
+      const i = out.findIndex(droppable);
+      if (i < 0) break;
+      out.splice(i, 1);
+    }
+    return out;
+  }
+  function mergeSignoff(a, b) {
+    if (a && b) return (Number(a.at) || 0) <= (Number(b.at) || 0) ? clone(a) : clone(b);
+    return clone(a || b || null);
+  }
   function mergeProfile(localProf, remoteProf) {
     const lAt = typeof localProf.lastActiveAt === "number" ? localProf.lastActiveAt : 0;
     const rAt = typeof remoteProf.lastActiveAt === "number" ? remoteProf.lastActiveAt : 0;
@@ -3346,6 +3469,58 @@
     winner.quizzes = mergeMax(localProf.quizzes, remoteProf.quizzes);
     if (localProf.missions !== void 0 || remoteProf.missions !== void 0) {
       winner.missions = mergeMissions(localProf.missions, remoteProf.missions);
+    }
+    const gKeys = /* @__PURE__ */ new Set([
+      ...Object.keys(localProf.grandfatheredLessons || {}),
+      ...Object.keys(remoteProf.grandfatheredLessons || {})
+    ]);
+    if (gKeys.size || localProf.grandfatheredLessons || remoteProf.grandfatheredLessons) {
+      winner.grandfatheredLessons = {};
+      for (const k of gKeys) winner.grandfatheredLessons[k] = true;
+    }
+    winner.rules = mergeRules(localProf.rules, remoteProf.rules);
+    winner.checkins = mergeCheckins(localProf.checkins, remoteProf.checkins);
+    winner.samples = mergeSamples(localProf.samples, remoteProf.samples);
+    const checks = [...localProf.mindsetChecks || [], ...remoteProf.mindsetChecks || []];
+    const seenAt = /* @__PURE__ */ new Set();
+    winner.mindsetChecks = [];
+    for (const c of checks) {
+      if (!c || seenAt.has(c.at)) continue;
+      seenAt.add(c.at);
+      winner.mindsetChecks.push(clone(c));
+    }
+    const lChoice = localProf.pathwayChoice;
+    const rChoice = remoteProf.pathwayChoice;
+    if (lChoice || rChoice) {
+      const lAtChoice = Number(lChoice?.setAt) || 0;
+      const rAtChoice = Number(rChoice?.setAt) || 0;
+      if (lChoice?.id && !rChoice?.id) winner.pathwayChoice = clone(lChoice);
+      else if (rChoice?.id && !lChoice?.id) winner.pathwayChoice = clone(rChoice);
+      else winner.pathwayChoice = lAtChoice >= rAtChoice ? clone(lChoice || rChoice) : clone(rChoice);
+    }
+    winner.mentor = {
+      gate1: mergeSignoff(localProf.mentor?.gate1, remoteProf.mentor?.gate1),
+      gate2: mergeSignoff(localProf.mentor?.gate2, remoteProf.mentor?.gate2)
+    };
+    if (localProf.journal !== void 0 || remoteProf.journal !== void 0) {
+      winner.journal = mergeJournal(localProf.journal, remoteProf.journal);
+    }
+    const walks = { ...remoteProf.walkthroughs || {}, ...localProf.walkthroughs || {} };
+    for (const id of Object.keys(walks)) {
+      const l = localProf.walkthroughs?.[id];
+      const r = remoteProf.walkthroughs?.[id];
+      if (l && r) walks[id] = (Number(l.checkedAt) || 0) <= (Number(r.checkedAt) || 0) ? clone(l) : clone(r);
+    }
+    winner.walkthroughs = walks;
+    const reports = [...localProf.walkthroughReports || [], ...remoteProf.walkthroughReports || []];
+    const reportKey = /* @__PURE__ */ new Set();
+    winner.walkthroughReports = [];
+    for (const r of reports) {
+      if (!r) continue;
+      const k = `${r.screenId}|${r.at}`;
+      if (reportKey.has(k)) continue;
+      reportKey.add(k);
+      winner.walkthroughReports.push(clone(r));
     }
     return winner;
   }
@@ -4896,7 +5071,7 @@
     const build2 = isFamilyBuild() ? "founder" : "commercial";
     const hash = (
       /** @type {any} */
-      "2026-11-20"
+      "2026-12-02"
     );
     return `${hash} \xB7 ${build2}`;
   }
@@ -11064,7 +11239,8 @@ Reading these two parts tells Maria what she is really buying before she clicks.
   var NAV = [
     { sect: "Learn" },
     { id: "home", ic: "home", label: "Home" },
-    { id: "learn", ic: "book", label: "Lessons", coach: "nav-learn" },
+    { id: "learn", ic: "book", label: "My path", coach: "nav-learn" },
+    { id: "walkthrough", ic: "compass", label: "Trade routine" },
     { sect: "Practice" },
     { id: "market", ic: "monitor", label: "Practice", coach: "nav-practice" },
     { id: "missions", ic: "compass", label: "Missions", coach: "nav-missions" },
@@ -11180,7 +11356,7 @@ Reading these two parts tells Maria what she is really buying before she clicks.
   function buildTabbar() {
     const tabs = [
       { id: "home", ic: "home", label: "Home", href: "#/home" },
-      { id: "learn", ic: "book", label: "Learn", href: "#/learn", coach: "nav-learn" },
+      { id: "learn", ic: "book", label: "My path", href: "#/learn", coach: "nav-learn" },
       { id: "practice", ic: "monitor", label: "Practice", onClick: openPracticeSheet, coach: "nav-practice" },
       { id: "you", ic: "user", label: "You", onClick: openYouSheet }
     ];
@@ -11492,7 +11668,7 @@ Reading these two parts tells Maria what she is really buying before she clicks.
     }
     const landing = name === "start";
     document.body.classList.toggle("oa-landing", landing);
-    const view19 = VIEWS[name] || VIEWS.home;
+    const view20 = VIEWS[name] || VIEWS.home;
     if (currentCleanup) {
       try {
         currentCleanup();
@@ -11507,7 +11683,7 @@ Reading these two parts tells Maria what she is really buying before she clicks.
     refreshTabActive(name);
     contentEl.innerHTML = "";
     window.scrollTo(0, 0);
-    currentCleanup = view19.render(contentEl, parts.slice(1)) || null;
+    currentCleanup = view20.render(contentEl, parts.slice(1)) || null;
     renderNext();
   }
   function renderNext() {
@@ -11621,7 +11797,7 @@ Reading these two parts tells Maria what she is really buying before she clicks.
       closeDay: null
     };
     p.journal.unshift(entry);
-    if (p.journal.length > 200) p.journal.pop();
+    if (p.journal.length > 500) p.journal.pop();
     save();
     return entry;
   }
@@ -11685,6 +11861,23 @@ Reading these two parts tells Maria what she is really buying before she clicks.
         }, `Continue setup (step ${n}/${TOTAL})`));
       }
       const step = nextStep(p, curriculum, readDemos(), p ? get() : { step: 0, done: false });
+      root.appendChild(el(
+        "div",
+        { class: "card mt2" },
+        el("div", { class: "eyebrow" }, "Your routine"),
+        el("h2", { style: "margin:4px 0" }, "Path first, then the order ticket"),
+        el(
+          "p",
+          { class: "sub", style: "margin:0 0 8px" },
+          "Read the next lesson on your path. When a lesson ends in a practice trade, open the trade routine and click the order in thinkorswim paperMoney. This app records the plan. It does not send the order."
+        ),
+        el(
+          "div",
+          { class: "btn-row" },
+          el("a", { class: "btn primary", href: "#/learn" }, "My path"),
+          el("a", { class: "btn", href: "#/walkthrough" }, "How to pull a trade")
+        )
+      ));
       const nextCard = el(
         "div",
         { class: "card mt2 home-next" },
@@ -12319,6 +12512,666 @@ Reading these two parts tells Maria what she is really buying before she clicks.
     };
   }
 
+  // src/content/pathways.json
+  var pathways_default = {
+    version: "2026-12-02",
+    pathways: [
+      {
+        id: "beginner",
+        title: "Beginner",
+        estimate: "4-6 weeks",
+        stages: [
+          {
+            title: "Mindset first",
+            lessons: [
+              "tm-being-right",
+              "tm-be-the-casino",
+              "tm-price-of-finding-out",
+              "tm-four-fears",
+              "tm-bitten-kid"
+            ],
+            note: "Trader's Mind Track 1; finish before the first paper trade"
+          },
+          {
+            title: "Ground rules",
+            lessons: [
+              "f-risk-vs-reward",
+              "tm-rules-written-down",
+              "tm-if-then-cards",
+              "c-trade-card",
+              "tm-size-before-click",
+              "c-order-ticket",
+              "tm-pre-trade-checklist",
+              "c-calls-puts-defined",
+              "c-pricing-intuition"
+            ]
+          },
+          {
+            title: "Single-leg practice",
+            lessons: [
+              "c-buying-calls",
+              "vp-why-time-costs",
+              "vg-delta",
+              "tm-hide-scoreboard",
+              "c-puts-protective",
+              "c-exercise-assignment",
+              "c-covered-calls",
+              "tm-nightly-review"
+            ],
+            note: "Paper Trades 1-3: long call, protective put, covered call"
+          },
+          {
+            title: "Volatility as a price",
+            lessons: [
+              "vp-iv-the-knob",
+              "vp-expected-move",
+              "vg-vega",
+              "sp-cash-secured-put"
+            ],
+            note: "Paper Trade 4: cash-secured put"
+          },
+          {
+            title: "Spreads",
+            lessons: [
+              "sp-signed-legs",
+              "sp-bull-call-spread",
+              "sp-two-lines-chart",
+              "sp-bear-put-spread",
+              "sp-credit-spreads",
+              "c-vertical-spreads"
+            ],
+            note: "Paper Trades 5-7: bull call, bear put, bull put spread"
+          },
+          {
+            title: "Capstone",
+            lessons: [
+              "c-straddles-strangles",
+              "vp-historical-vs-implied",
+              "vp-earnings-lab"
+            ],
+            note: "Paper Trades 8-12, ending with the earnings straddle"
+          }
+        ],
+        optionalByPlacement: [
+          "f-what-is-probability",
+          "f-expected-value",
+          "f-what-is-a-stock",
+          "f-diversification",
+          "f-lemonade-insurance",
+          "f-bridge-to-options"
+        ],
+        gate: {
+          name: "Gate 1",
+          quizPctPerLesson: 0.8,
+          paperTrades: 12,
+          minWeeks: 4,
+          mustCrossExpiration: true,
+          tradeTypesRequired: [
+            "long-call",
+            "long-put",
+            "covered-call-or-cash-secured-put",
+            "debit-vertical",
+            "credit-vertical",
+            "earnings-straddle"
+          ],
+          tradeCardBeforeEveryTrade: true,
+          tradeCardFields: [
+            "net debit or credit",
+            "breakeven",
+            "max loss",
+            "max profit",
+            "exit plan",
+            "expected move vs breakeven",
+            "sign of net delta",
+            "sign of net vega"
+          ],
+          spreadsAsOneOrder: true,
+          maxRiskPctPerTrade: 0.02,
+          explainEachResultAs: [
+            "direction",
+            "time",
+            "volatility"
+          ],
+          profitGraded: false,
+          rulesSigned: true,
+          mindsetCheckMin: 8,
+          mentor: "a brother reviews 3 randomly chosen trade cards; teach-back: who is on the other side of your trade, and why a straddle can lose after a big move"
+        }
+      },
+      {
+        id: "intermediate",
+        title: "Intermediate",
+        estimate: "2-3 months",
+        stages: [
+          {
+            title: "Before your 20-trade sample",
+            lessons: [
+              "tm-samples-of-20",
+              "tm-dont-chase-dont-feed",
+              "tm-hot-streak-trap",
+              "tm-tilt-and-pause",
+              "tm-mistakes-without-shame"
+            ],
+            note: "Trader's Mind Track 3; then start the 20-trade credit-spread sample"
+          },
+          {
+            title: "The full dashboard",
+            lessons: [
+              "g-theta",
+              "g-gamma-intro",
+              "vg-greeks-dashboard",
+              "g-gamma-theta-tradeoff",
+              "c-using-iv"
+            ]
+          },
+          {
+            title: "The shape of volatility",
+            lessons: [
+              "g-implied-vs-realized",
+              "g-iv-as-price",
+              "vs-term-structure",
+              "vs-why-puts-cost-more",
+              "vs-the-smile"
+            ]
+          },
+          {
+            title: "Time and range trades",
+            lessons: [
+              "c-calendar-spreads",
+              "sp-iron-condor",
+              "sp-butterfly"
+            ]
+          },
+          {
+            title: "Income and stock substitutes",
+            lessons: [
+              "sp-rolling-covered-call",
+              "sp-the-wheel",
+              "sp-collar",
+              "sp-leaps",
+              "sp-poor-mans-covered-call",
+              "sp-synthetic-long-stock"
+            ]
+          }
+        ],
+        gate: {
+          name: "Gate 2 (earliest point for real money)",
+          paperTrades: 30,
+          minWeeks: 13,
+          planFollowedPct: 0.9,
+          tradesThatGainWhenIvRises: 3,
+          tradesThatGainWhenIvFalls: 3,
+          mustInclude: [
+            "one calendar managed through a move",
+            "one iron condor managed through a move",
+            "one roll or assignment handled",
+            "next-day P&L predicted from the Greeks for 5 positions, misses explained"
+          ],
+          maxPaperDrawdownPct: 0.1,
+          cleanTwentyTradeSample: true,
+          mentorSignoff: true,
+          firstLiveTrades: "one defined-risk contract"
+        }
+      },
+      {
+        id: "advanced",
+        title: "Advanced",
+        stages: [
+          {
+            title: "Hedging",
+            lessons: [
+              "g-hedging-stale",
+              "vd-delta-hedging",
+              "vd-gamma-scalping"
+            ]
+          },
+          {
+            title: "Trading volatility",
+            lessons: [
+              "vd-cheap-vs-rich-vol",
+              "vd-the-vix",
+              "g-skew-smile",
+              "vs-trading-the-skew"
+            ]
+          },
+          {
+            title: "Pro Lab",
+            lessons: [
+              "p-scalping-craft",
+              "p-quadratic-frequency",
+              "p-expiry-vega-shocks",
+              "p-outright-vol",
+              "p-term-structure",
+              "p-mm-business",
+              "p-risk-matrix",
+              "p-higher-order"
+            ]
+          }
+        ]
+      }
+    ],
+    custom: {
+      status: "draft targets, confirm with Ronald",
+      goals: [
+        {
+          id: "steady-income",
+          title: "Steady income",
+          targets: [
+            "c-covered-calls",
+            "sp-cash-secured-put",
+            "sp-credit-spreads",
+            "sp-rolling-covered-call",
+            "sp-the-wheel",
+            "sp-iron-condor"
+          ]
+        },
+        {
+          id: "trading-earnings",
+          title: "Trading earnings",
+          targets: [
+            "c-straddles-strangles",
+            "vp-expected-move",
+            "c-using-iv",
+            "vp-earnings-lab",
+            "g-implied-vs-realized"
+          ]
+        },
+        {
+          id: "protecting-stocks",
+          title: "Protecting my stocks",
+          targets: [
+            "f-bridge-to-options",
+            "c-puts-protective",
+            "sp-protective-put",
+            "sp-collar",
+            "c-covered-calls"
+          ]
+        },
+        {
+          id: "directional",
+          title: "Directional trades",
+          targets: [
+            "c-buying-calls",
+            "sp-bull-call-spread",
+            "sp-bear-put-spread",
+            "sp-credit-spreads",
+            "sp-leaps",
+            "sp-poor-mans-covered-call"
+          ]
+        }
+      ],
+      rule: "A custom path = the goal's targets plus every lesson they pull in through `requires`, in dependency order, with the Trader's Mind Track 1 always first."
+    },
+    secondLook: {
+      "vp-why-time-costs": [
+        "vp-two-parts-of-price"
+      ],
+      "vp-historical-vs-implied": [
+        "c-what-is-volatility"
+      ],
+      "vg-delta": [
+        "g-delta"
+      ],
+      "vg-vega": [
+        "g-vega"
+      ],
+      "g-gamma-intro": [
+        "vg-gamma"
+      ],
+      "c-puts-protective": [
+        "sp-protective-put"
+      ]
+    },
+    newLessons: [
+      {
+        id: "c-trade-card",
+        title: "Your Trade Card: Write the Plan Before the Order",
+        status: "to write"
+      },
+      {
+        id: "c-order-ticket",
+        title: "The Order Ticket: Bid, Ask, Limit Orders and Two-Leg Orders",
+        status: "to write"
+      },
+      {
+        id: "c-exercise-assignment",
+        title: "Exercise, Assignment, and Expiration Day",
+        status: "to write"
+      },
+      {
+        id: "sp-signed-legs",
+        title: "Signed Legs: A Sold Option Flips the Sign",
+        status: "to write"
+      },
+      {
+        id: "sp-two-lines-chart",
+        title: "Two Lines on One Chart: Today vs. Expiration",
+        status: "to write"
+      },
+      {
+        id: "sp-credit-spreads",
+        title: "Credit Spreads: The Bull Put and the Bear Call",
+        status: "to write"
+      },
+      {
+        id: "vp-earnings-lab",
+        title: "Earnings Lab: One Straddle Held Through Earnings",
+        status: "to write"
+      }
+    ],
+    mindsetLessons: [
+      {
+        id: "tm-being-right",
+        title: "Being Right Isn't the Goal",
+        track: "see psychology_track.json"
+      },
+      {
+        id: "tm-be-the-casino",
+        title: "Be the Casino",
+        track: "see psychology_track.json"
+      },
+      {
+        id: "tm-price-of-finding-out",
+        title: "The Price of Finding Out",
+        track: "see psychology_track.json"
+      },
+      {
+        id: "tm-four-fears",
+        title: "The Four Fears",
+        track: "see psychology_track.json"
+      },
+      {
+        id: "tm-bitten-kid",
+        title: "The Bitten Kid",
+        track: "see psychology_track.json"
+      },
+      {
+        id: "tm-rules-written-down",
+        title: "Your Rules, Written Down",
+        track: "see psychology_track.json"
+      },
+      {
+        id: "tm-if-then-cards",
+        title: "If-Then Battle Cards",
+        track: "see psychology_track.json"
+      },
+      {
+        id: "tm-size-before-click",
+        title: "Size Before You Click",
+        track: "see psychology_track.json"
+      },
+      {
+        id: "tm-pre-trade-checklist",
+        title: "The Pre-Trade Checklist",
+        track: "see psychology_track.json"
+      },
+      {
+        id: "tm-hide-scoreboard",
+        title: "Hide the Scoreboard",
+        track: "see psychology_track.json"
+      },
+      {
+        id: "tm-nightly-review",
+        title: "The Nightly Review",
+        track: "see psychology_track.json"
+      },
+      {
+        id: "tm-samples-of-20",
+        title: "Trading in Samples of 20",
+        track: "see psychology_track.json"
+      },
+      {
+        id: "tm-dont-chase-dont-feed",
+        title: "Don't Chase, Don't Feed",
+        track: "see psychology_track.json"
+      },
+      {
+        id: "tm-hot-streak-trap",
+        title: "The Hot-Streak Trap",
+        track: "see psychology_track.json"
+      },
+      {
+        id: "tm-tilt-and-pause",
+        title: "Tilt and the Pause",
+        track: "see psychology_track.json"
+      },
+      {
+        id: "tm-mistakes-without-shame",
+        title: "Mistakes Without Shame",
+        track: "see psychology_track.json"
+      }
+    ],
+    resources: {
+      note: "Optional 'Go deeper' links. The Volcube videos and guides are private study material from Ronald's brother: show them only when the user turns on a 'My study library' setting; never bundle the files.",
+      map: {
+        "g-delta": [
+          "Volcube video 09 Delta",
+          "Volcube Guide V: Delta chapter"
+        ],
+        "vg-delta": [
+          "Volcube video 09 Delta"
+        ],
+        "g-theta": [
+          "Volcube Guide V: Theta chapter"
+        ],
+        "g-vega": [
+          "Volcube video 05 Vega",
+          "Volcube video 22 Analyzing Vega and Risk in the Risk Detail",
+          "Volcube Guide V: Vega chapter"
+        ],
+        "vg-vega": [
+          "Volcube video 05 Vega"
+        ],
+        "g-gamma-intro": [
+          "Volcube video 21 Gamma and Exponential P&L",
+          "Volcube video 20 How Short Gamma Loses Money",
+          "Volcube video 15 The Theta Gamma Trade Off",
+          "Volcube Guide I: The difference between short gamma and long gamma"
+        ],
+        "vp-expected-move": [
+          "Volcube Guide IV, Part I"
+        ],
+        "vp-historical-vs-implied": [
+          "Volcube Guide IV, Part I"
+        ],
+        "f-risk-vs-reward": [
+          "Volcube video 04 Trading with Risk Limits"
+        ],
+        "c-calls-puts-defined": [
+          "Volcube video 01 Trading Basics",
+          "Volcube video 08 Bid-Offer Spread"
+        ],
+        "c-pricing-intuition": [
+          "Volcube video 03 Difference between theo and market value"
+        ],
+        "c-vertical-spreads": [
+          "Volcube video 13 Call Spreads",
+          "Volcube video 14 Put Spreads",
+          "Volcube video 16 How Outrights Combine to Make Strategies",
+          "Volcube Guide II: Call spreads and put spreads"
+        ],
+        "c-straddles-strangles": [
+          "Volcube video 17 Straddles",
+          "Volcube video 18 Strangles",
+          "Volcube Guide II: Straddles; Strangles"
+        ],
+        "g-hedging-stale": [
+          "Volcube videos 09-10, 15, 20-21",
+          "Volcube Guide I"
+        ],
+        "vd-cheap-vs-rich-vol": [
+          "Volcube videos 11, 22-24",
+          "Volcube Guides II and IV"
+        ],
+        "p-mm-business": [
+          "Volcube videos 01-08",
+          "Volcube Guide III"
+        ]
+      }
+    }
+  };
+
+  // src/state/pathways.js
+  function curriculumById() {
+    const map = /* @__PURE__ */ new Map();
+    for (const t of curriculum.tracks || []) {
+      for (const m of t.modules || []) {
+        for (const l of m.lessons || []) {
+          map.set(l.id, { ...l, trackId: t.id, trackTitle: t.title, moduleId: m.id, moduleTitle: m.title });
+        }
+      }
+    }
+    return map;
+  }
+  function pathwayById(id) {
+    return (pathways_default.pathways || []).find((p) => p.id === id) || pathways_default.pathways[0];
+  }
+  function activePathwayId(profile) {
+    const id = profile?.pathwayChoice?.id;
+    if (id && id !== "custom" && pathwayById(id)) return id;
+    return "beginner";
+  }
+  function flatLessons(pathwayId = "beginner") {
+    const pw = pathwayById(pathwayId);
+    const rows2 = [];
+    (pw.stages || []).forEach((stage, stageIndex) => {
+      const note = "note" in stage ? stage.note : "";
+      (stage.lessons || []).forEach((id) => {
+        rows2.push({
+          id,
+          stageIndex,
+          stageTitle: stage.title,
+          stageNote: note || "",
+          stageCount: pw.stages.length
+        });
+      });
+    });
+    return rows2;
+  }
+  function stageOf(pathwayId, lessonId) {
+    return flatLessons(pathwayId).find((r) => r.id === lessonId) || null;
+  }
+  function secondLookOf(lessonId) {
+    const map = pathways_default.secondLook || {};
+    return map[lessonId] || [];
+  }
+  function markStep(stepId, on) {
+    const p = active();
+    if (!p) return;
+    p.walkthroughs = p.walkthroughs || {};
+    if (on) p.walkthroughs[stepId] = { checkedAt: Date.now() };
+    else delete p.walkthroughs[stepId];
+    save();
+  }
+  function stepChecked(stepId) {
+    const p = active();
+    return Boolean(p?.walkthroughs?.[stepId]);
+  }
+  function reportScreen(screenId, note) {
+    const p = active();
+    if (!p) return;
+    p.walkthroughReports = p.walkthroughReports || [];
+    p.walkthroughReports.push({ screenId, at: Date.now(), note: String(note || "").slice(0, 280) });
+    save();
+  }
+
+  // src/state/gates.js
+  function quizRatio(profile, lesson) {
+    const total = Array.isArray(lesson?.quiz) ? lesson.quiz.length : 0;
+    if (!total) return 1;
+    return Math.min(1, (Number(profile?.quizzes?.[lesson.id]) || 0) / total);
+  }
+  function retakeRecommended(profile, lesson) {
+    if (!profile?.lessons?.[lesson?.id]) return false;
+    if (!profile?.grandfatheredLessons?.[lesson.id]) return false;
+    const total = Array.isArray(lesson?.quiz) ? lesson.quiz.length : 0;
+    if (!total) return false;
+    return quizRatio(profile, lesson) < 0.8;
+  }
+  function lessonMeetsPathwayQuiz(profile, lesson) {
+    if (!lesson) return false;
+    const finished = Boolean(profile?.lessons?.[lesson.id]);
+    if (profile?.grandfatheredLessons?.[lesson.id] && finished) return true;
+    return finished && quizRatio(profile, lesson) >= 0.8;
+  }
+  function evidenceCounts(profile) {
+    const journalClosed = (profile?.journal || []).filter((e) => e && e.status === "closed").length;
+    const missionsPassed = Object.values(profile?.missions || {}).filter((m) => m && m.passed).length;
+    return { journalClosed, missionsPassed, paperEvidence: journalClosed + missionsPassed };
+  }
+  function gate1Snapshot(profile) {
+    const known = curriculumById();
+    const rows2 = flatLessons("beginner");
+    const written = rows2.filter((r) => known.has(r.id));
+    const met = written.filter((r) => lessonMeetsPathwayQuiz(profile, known.get(r.id)));
+    const counts = evidenceCounts(profile);
+    const gate = (
+      /** @type {{ name?: string, paperTrades?: number, mindsetCheckMin?: number }} */
+      pathwayById("beginner").gate || {}
+    );
+    return {
+      name: gate.name || "Gate 1",
+      quizMet: written.length > 0 && met.length === written.length,
+      quizLabel: `${met.length} of ${written.length} written lessons are done under the pathway rule`,
+      unwritten: rows2.length - written.length,
+      paperMet: counts.paperEvidence >= (gate.paperTrades || 12),
+      paperLabel: `${counts.paperEvidence} logged so far (${counts.journalClosed} journal, ${counts.missionsPassed} missions). Gate 1 asks for ${gate.paperTrades || 12}. Thinkorswim fills are not in this count yet.`,
+      rulesMet: Boolean(profile?.rules?.currentId),
+      mindsetMet: (profile?.mindsetChecks || []).some((c) => Number(c.score) >= (gate.mindsetCheckMin || 8)),
+      nextWritten: written.find((r) => !profile?.lessons?.[r.id]) || null
+    };
+  }
+
+  // src/content/lesson-guides.js
+  var LESSON_GUIDES = {
+    "c-pricing-intuition": {
+      title: "The same price, split into two piles",
+      blocks: [
+        { h: "The story", p: "Burgess stock is $67. A $65 call costs $3.40. Two dollars of that is real value you could cash in today if you exercised ($67 minus $65). The other $1.40 is the fee for time left. In the money, at the money, and out of the money are the same split: value now, plus a fee that melts as the days run out." },
+        { h: "What to say out loud", p: "Price = value today + time fee. When the time fee is the whole price, the stock has to move before you are ahead at the deadline." }
+      ]
+    },
+    "c-buying-calls": {
+      title: "A call is a ticket, not the shares",
+      blocks: [
+        { h: "The story", p: "You pay a premium for the right to buy shares at the strike. The breakeven at the deadline is strike plus premium. That breakeven is only the finish line. If the stock jumps early, you can sell the call for more than you paid even while the stock is still under that finish line." },
+        { h: "Before you click", p: "Two checks: I can lose this entire debit, and my exit date is written down. Being right about the direction can still lose money if the move is too small to cover what you paid. Keep the row in the lesson where the stock rose and the trade still lost." }
+      ]
+    },
+    "c-puts-protective": {
+      title: "One put, two different jobs",
+      blocks: [
+        { h: "The picture", p: "100 shares plus 1 put is a protective put: you already own the stock, and the put is the floor. 1 put with no shares is a long put: you profit only if the stock falls. Draw that before the math." },
+        { h: "The insurance story", p: 'Think of car insurance. Premium $250, deductible $500, so the worst planned case is $750. The insured shares trail the uninsured shares by the premium on a rally. "Less risky" means the floor is capped. It does not mean you make more when the stock rises.' }
+      ]
+    },
+    "c-covered-calls": {
+      title: "You are selling the upside you already own",
+      blocks: [
+        { h: "The trade", p: "You own 100 shares and sell one call. You collect a fee. Above the strike, the shares can be called away. Below the strike plus the fee, the covered call is ahead of shares alone. Above that crossover, shares alone pull ahead because you gave away the rest of the rally." },
+        { h: "After a drop", p: 'Do not sell a new call at a strike below what you paid for the shares just to "earn the fee back." That locks in a sale under your cost if you are assigned. The routine in this app sells a call only when the shares are already there.' }
+      ]
+    },
+    "c-vertical-spreads": {
+      title: "A spread is a buy and a sell, one ticket",
+      blocks: [
+        { h: "The story", p: "A sneaker coupon is the long leg: you pay for the right to a price. The buddy deal is the short leg: someone else pays you, and you owe them if the price runs through their strike. Money comes in on the sold leg and goes out on the bought leg. A sold option is not a second purchase." },
+        { h: "The numbers, kept apart", p: "What the spread is worth at the deadline and what you profit are two columns. Profit = worth minus what you paid (for a debit), or credit minus what it costs to close (for a credit). Send both legs as one limit order at the mid of the net price. Two separate orders can fill one leg and leave the other naked." },
+        { h: "Who is on the other side", p: "You do not need to know their name. The fill is usually a market maker quoting a bid and an ask. You choose the limit. They do not owe you a favorable fill." }
+      ]
+    },
+    "c-straddles-strangles": {
+      title: "You pay for a big move, either way",
+      blocks: [
+        { h: "When", p: "Use this when news is coming and you do not know the direction. A straddle buys the call and the put at the same strike. A strangle buys them at different strikes and usually costs less, with breakevens that sit farther out." },
+        { h: "The trap", p: "You can be right that something big will happen and still lose, because you paid more than the move was worth, or because implied volatility fell after the news. Compare the debit with the expected move before you enter. The lesson breakevens to keep are straddle $62.20 and $71.80, strangle $61.90 and $72.10, on the story in the lesson body." }
+      ]
+    }
+  };
+  function guideFor(lessonId) {
+    return LESSON_GUIDES[lessonId] || null;
+  }
+
   // src/ui/views/learn.js
   var SIM_LINKS = {
     strategy: { href: "#/strategy", label: "Open the Strategy Lab", icon: "\u{1F9E9}" },
@@ -12474,8 +13327,102 @@ Reading these two parts tells Maria what she is really buying before she clicks.
       }
     });
   }
+  function pathTabs(active3) {
+    return el(
+      "div",
+      { class: "btn-row", style: "margin:-4px 0 12px" },
+      el("a", { class: "btn" + (active3 === "path" ? " primary" : ""), href: "#/learn" }, "My path"),
+      el("a", { class: "btn" + (active3 === "library" ? " primary" : ""), href: "#/learn/library" }, "Library"),
+      el("a", { class: "btn", href: "#/walkthrough" }, "Trade routine")
+    );
+  }
+  function renderMyPath(root) {
+    const p = active();
+    const pathwayId = activePathwayId(p);
+    const pw = pathwayById(pathwayId);
+    const known = curriculumById();
+    const gate = gate1Snapshot(p);
+    const next = gate.nextWritten;
+    root.appendChild(viewHeader("My path", pw.title));
+    root.appendChild(pathTabs("path"));
+    root.appendChild(el(
+      "p",
+      { class: "sub", style: "max-width:68ch" },
+      'Work the stages in order. Lessons that say "still being written" are on the path and are not in the library yet. The Library tab is every program, the way it was.'
+    ));
+    root.appendChild(el(
+      "div",
+      { class: "card" },
+      el("div", { class: "eyebrow" }, "Do this next"),
+      el("h2", { style: "margin:4px 0" }, next ? known.get(next.id)?.title || next.id : "Every written lesson on this path is marked done"),
+      next ? el("p", { class: "sub", style: "margin:0 0 8px" }, next.stageTitle + (next.stageNote ? " \u2014 " + next.stageNote : "")) : null,
+      el(
+        "div",
+        { class: "btn-row" },
+        next ? el("a", { class: "btn primary", href: "#/learn/lesson/" + next.id }, "Open the lesson") : null,
+        el("a", { class: "btn", href: "#/walkthrough" }, "How to pull a trade")
+      )
+    ));
+    root.appendChild(el(
+      "div",
+      { class: "card mt2" },
+      el("div", { class: "eyebrow" }, gate.name),
+      el("p", { class: "sub", style: "margin:4px 0 8px" }, 'This gate is a checklist. It does not lock the lessons. A quiz under 80% on a lesson you already finished shows "Quick retake recommended" and stays open.'),
+      el(
+        "ul",
+        { class: "sub", style: "margin:0;padding-left:18px;line-height:1.55" },
+        el("li", {}, (gate.quizMet ? "Met. " : "Not yet. ") + gate.quizLabel + (gate.unwritten ? ` ${gate.unwritten} lessons on the path are still being written.` : "")),
+        el("li", {}, (gate.paperMet ? "Met. " : "Not yet. ") + gate.paperLabel),
+        el("li", {}, (gate.rulesMet ? "Met. " : "Not yet. ") + "Signed trading rules. The rules page comes in the next build."),
+        el("li", {}, (gate.mindsetMet ? "Met. " : "Not yet. ") + "Mindset Check of 8 or higher. That check comes with the Trader's Mind lessons.")
+      )
+    ));
+    const rows2 = flatLessons(pathwayId);
+    let lastStage = -1;
+    let list2 = null;
+    for (const row of rows2) {
+      if (row.stageIndex !== lastStage) {
+        lastStage = row.stageIndex;
+        const card = el("div", { class: "card mt2" });
+        card.appendChild(el("div", { class: "eyebrow" }, `Stage ${row.stageIndex + 1} of ${row.stageCount}`));
+        card.appendChild(el("h3", { style: "margin:2px 0 4px" }, row.stageTitle));
+        if (row.stageNote) card.appendChild(el("p", { class: "small muted", style: "margin:0 0 8px" }, row.stageNote));
+        list2 = el("div", { class: "lesson-list" });
+        card.appendChild(list2);
+        root.appendChild(card);
+      }
+      const lesson = known.get(row.id);
+      const done = p && p.lessons[row.id];
+      if (!lesson) {
+        list2.appendChild(el(
+          "div",
+          { class: "lesson-item" },
+          el("span", { class: "lcheck" }, "\xB7"),
+          el(
+            "span",
+            {},
+            el("div", { class: "lt" }, row.id),
+            el("div", { class: "lo" }, "Still being written. It stays on the path.")
+          )
+        ));
+      } else {
+        list2.appendChild(el(
+          "a",
+          { class: "lesson-item" + (done ? " done" : ""), href: "#/learn/lesson/" + row.id },
+          el("span", { class: "lcheck" }, done ? "\u2713" : ""),
+          el(
+            "span",
+            {},
+            el("div", { class: "lt" }, lesson.title),
+            el("div", { class: "lo" }, lesson.objective)
+          )
+        ));
+      }
+    }
+  }
   function renderIndex(root) {
-    root.appendChild(viewHeader("Programs", "Pick a program, then work through it module by module"));
+    root.appendChild(viewHeader("Library", "Every program, module by module"));
+    root.appendChild(pathTabs("library"));
     root.appendChild(el(
       "div",
       { class: "btn-row", style: "margin:-4px 0 4px" },
@@ -12533,7 +13480,7 @@ Reading these two parts tells Maria what she is really buying before she clicks.
     const statuses = moduleStatus(tid);
     const statusById = Object.fromEntries(statuses.map((s2) => [s2.id, s2]));
     const overview = trackOverview(tid);
-    root.appendChild(el("div", { class: "crumb" }, el("a", { href: "#/learn" }, "\u2190 Lessons")));
+    root.appendChild(el("div", { class: "crumb" }, el("a", { href: "#/learn/library" }, "\u2190 Library")));
     root.appendChild(el("div", { class: "eyebrow" }, t.audience));
     root.appendChild(el("h1", {}, t.title));
     root.appendChild(el("p", { class: "sub", style: "max-width:68ch" }, t.description || ""));
@@ -12653,7 +13600,9 @@ Reading these two parts tells Maria what she is really buying before she clicks.
     root.appendChild(el(
       "div",
       { class: "crumb" },
-      el("a", { href: "#/learn" }, "Lessons"),
+      el("a", { href: "#/learn" }, "My path"),
+      " / ",
+      el("a", { href: "#/learn/library" }, "Library"),
       " / ",
       el("a", { href: "#/learn/track/" + l.trackId }, l.trackTitle),
       " / ",
@@ -12701,6 +13650,47 @@ Reading these two parts tells Maria what she is really buying before she clicks.
       return;
     }
     root.appendChild(el("h1", {}, l.title));
+    const pathId = activePathwayId(p);
+    const onPath = stageOf(pathId, lid);
+    if (onPath) {
+      root.appendChild(el(
+        "div",
+        { class: "pill brass", style: "margin-top:6px" },
+        `${pathwayById(pathId).title} \xB7 Stage ${onPath.stageIndex + 1} of ${onPath.stageCount}`
+      ));
+    } else {
+      root.appendChild(el(
+        "p",
+        { class: "small muted", style: "max-width:68ch" },
+        "Not in your path yet. You can still read it. Nothing here is locked because you opened it early."
+      ));
+    }
+    const looks = secondLookOf(lid).filter((id) => curriculumById().has(id));
+    if (looks.length) {
+      root.appendChild(el(
+        "p",
+        { class: "small", style: "max-width:68ch" },
+        "Second look: ",
+        ...looks.map((id, i) => el(
+          "span",
+          {},
+          i ? " \xB7 " : "",
+          el("a", { href: "#/learn/lesson/" + id }, curriculumById().get(id).title)
+        ))
+      ));
+    }
+    if (p && retakeRecommended(p, l)) {
+      root.appendChild(el(
+        "div",
+        { class: "card", style: "max-width:68ch;margin-top:10px" },
+        el("b", {}, "Quick retake recommended"),
+        el(
+          "p",
+          { class: "sub", style: "margin:4px 0 0" },
+          "You finished this lesson before the pathway asked for 80% on each quiz. It stays complete. A fresh pass is worth it before you rely on it."
+        )
+      ));
+    }
     root.appendChild(el("p", { class: "sub", style: "max-width:68ch" }, l.objective));
     const lTier = lessonTier(l, l.moduleId);
     root.appendChild(el(
@@ -12722,6 +13712,23 @@ Reading these two parts tells Maria what she is really buying before she clicks.
       ));
     }
     root.appendChild(prose);
+    const guide = guideFor(lid);
+    if (guide) {
+      const g = el("div", { class: "card mt2", style: "max-width:68ch" });
+      g.appendChild(el("div", { class: "eyebrow" }, "Walk through it again"));
+      g.appendChild(el("h2", { style: "margin:4px 0 8px" }, guide.title));
+      for (const block of guide.blocks) {
+        g.appendChild(el("h3", { style: "margin:12px 0 4px" }, block.h));
+        g.appendChild(el("p", { style: "margin:0" }, block.p));
+      }
+      g.appendChild(el(
+        "p",
+        { class: "small muted", style: "margin:12px 0 0" },
+        "When you are ready to click the order, open the trade routine and follow that play in thinkorswim paperMoney."
+      ));
+      g.appendChild(el("a", { class: "btn", href: "#/walkthrough", style: "margin-top:8px" }, "Open the trade routine"));
+      root.appendChild(g);
+    }
     if (l.example) {
       root.appendChild(el(
         "div",
@@ -12822,7 +13829,8 @@ Reading these two parts tells Maria what she is really buying before she clicks.
       }
       if (params[0] === "track") return renderTrack(root, params[1]);
       if (params[0] === "lesson") return renderLesson(root, params[1]);
-      renderIndex(root);
+      if (params[0] === "library") return renderIndex(root);
+      renderMyPath(root);
     }
   };
 
@@ -17378,6 +18386,195 @@ Reading these two parts tells Maria what she is really buying before she clicks.
     }
   };
 
+  // src/content/trade-routine.js
+  var ROUTINE_SOURCE = 'Based on the thinkorswim Learning Center notes packed on December 2, 2026. Not yet checked click-by-click on the desktop app you are installing. If a label differs, use "This screen looks different" and follow the screen in front of you.';
+  var BEFORE = {
+    id: "before",
+    title: "Before you pull any trade",
+    why: "Same opening every day, whether the trade is a call, a put, or a spread. The order is clicked in thinkorswim. This page is the checklist beside it.",
+    steps: [
+      { id: "before-paper", do: "Open thinkorswim and switch the login to paperMoney, not Live Trading.", check: "The account number starts with D-." },
+      { id: "before-balance", do: "Set the paper balance to the amount you will actually fund. Monitor \u2192 Activity and Positions \u2192 Position Statement \u2192 Adjust Account.", check: "You did not reset the account just to erase a loss." },
+      { id: "before-quote", do: "Compare one quote with a live source after you accept the exchange agreements.", check: "You are not practicing options on a quote you know is delayed." },
+      { id: "before-chain", do: "Trade \u2192 All Products \u2192 type the ticker. Open Layout \u2192 Customize and show Delta, Theta, Vega, Impl Vol, Prob OTM, Mark, Bid, and Ask.", check: "You can see bid, ask, and delta without guessing." },
+      { id: "before-card", do: "Write the trade down before you click: what you are doing, the most you can lose, and the exit.", check: "You can say the max loss in dollars out loud." }
+    ]
+  };
+  var PLAYS = [
+    {
+      id: "buy-call",
+      title: "Buy a call",
+      when: "You think the stock will be higher by the deadline, and you can lose the whole debit.",
+      youAre: "Paying a debit. You own the right to buy shares at the strike.",
+      steps: [
+        { id: "bc-1", do: "Pick an expiration about 45 to 90 days out.", check: "The series header shows that many days left." },
+        { id: "bc-2", do: "Find a call with delta about 0.60 to 0.70.", check: "You are looking at the Ask of that call." },
+        { id: "bc-3", do: "Right-click the Ask \u2192 BUY \u2192 Single.", check: "Order Entry says BUY, CALL, the strike you chose, quantity 1." },
+        { id: "bc-4", do: "Order type LMT. Price starts at MID. Time in force DAY.", check: "It does not say MKT." },
+        { id: "bc-5", do: "Right-click the order \u2192 Analyze trade \u2192 Analyze \u2192 Risk Profile.", check: "Max loss equals the debit times 100. You accept that number." },
+        { id: "bc-6", do: "Confirm and Send, then read the confirmation before Send.", check: "The confirmation says debit, and the strike matches the card." },
+        { id: "bc-7", do: "After the fill, right-click the position and create a closing order: LMT, GTC, at about 50% to 100% above what you paid.", check: "Monitor shows the closing order working." }
+      ]
+    },
+    {
+      id: "buy-put",
+      title: "Buy a put",
+      when: "You think the stock will be lower by the deadline, or you want a floor under shares you already own.",
+      youAre: "Paying a debit. A put alone profits if the stock falls. A put on shares you own is insurance.",
+      steps: [
+        { id: "bp-1", do: "If this is insurance, own the shares first. If this is a bet on a drop, skip the shares.", check: "You know which of the two you are doing." },
+        { id: "bp-2", do: "For a standalone put, use 45 to 90 days and a put delta about \u22120.60 to \u22120.70. For insurance, 60 to 180 days and a strike about 5% to 10% below the stock.", check: "You are on the Ask of that put." },
+        { id: "bp-3", do: "Right-click the Ask \u2192 BUY \u2192 Single. LMT at mid. DAY.", check: "Order Entry says BUY, PUT." },
+        { id: "bp-4", do: "Open Risk Profile before you send.", check: "Max loss is the debit times 100. With shares, the floor is about the strike minus the premium." },
+        { id: "bp-5", do: "Confirm and Send. After the fill, add a GTC sell-to-close at your target.", check: "The exit order is working. You did not leave a long option with no exit." }
+      ]
+    },
+    {
+      id: "sell-put",
+      title: "Sell a put (cash-secured)",
+      when: "You would be willing to buy the shares at the strike, and you have the cash to do it.",
+      youAre: "Collecting a credit. You may be assigned and buy 100 shares. This is not a naked put: the cash is set aside.",
+      steps: [
+        { id: "sp-1", do: "Pick 30 to 45 days and a put with delta about \u22120.20 to \u22120.30.", check: "You are on the Bid of that put." },
+        { id: "sp-2", do: "Right-click the Bid \u2192 SELL \u2192 Single. LMT at mid. DAY.", check: "Order Entry says SELL, PUT, quantity 1." },
+        { id: "sp-3", do: "Check that cash covers strike \xD7 100.", check: "You could buy the shares if assigned, without borrowing for them." },
+        { id: "sp-4", do: "Risk Profile: max loss is roughly the stock falling to zero, minus the credit, unless you treat assignment as the plan.", check: "You wrote down the credit and the strike." },
+        { id: "sp-5", do: "After the fill, GTC buy-to-close at 50% of the credit.", check: "A closing order is working. You also know to be out before expiration." }
+      ]
+    },
+    {
+      id: "sell-call",
+      title: "Sell a call (covered)",
+      when: "You already own 100 shares and you are willing to sell them at the strike.",
+      youAre: "Collecting a credit. If the stock finishes above the strike, the shares can be called away. This routine does not sell a call with no shares behind it.",
+      steps: [
+        { id: "sc-1", do: "Confirm the shares are in the account. 30 to 45 days, call delta about 0.30.", check: "You are on the Bid of that call, and you own 100 shares." },
+        { id: "sc-2", do: "Right-click the Bid \u2192 SELL \u2192 Single. To buy the shares and sell the call together, use SELL \u2192 Covered Stock instead.", check: "You are not short a call with zero shares." },
+        { id: "sc-3", do: "LMT at mid. DAY. Then Confirm and Send.", check: "The confirmation shows a credit." },
+        { id: "sc-4", do: "After the fill, GTC buy-to-close at about 20% to 50% of the premium you received.", check: "The exit is working. You know the shares can be called away above the strike." }
+      ]
+    },
+    {
+      id: "debit-spread",
+      title: "Buy a spread (debit vertical)",
+      when: "You want a directional trade with a smaller debit than a single call or put. Bull call if you want up. Bear put if you want down.",
+      youAre: "One order, two legs, a net debit. You buy the closer strike and sell a farther strike. Max loss is the debit.",
+      steps: [
+        { id: "ds-1", do: "Use 30 to 60 days. Bull call: right-click the Ask of the lower call (delta about 0.60 to 0.70) \u2192 BUY \u2192 Vertical. Bear put: right-click the Ask of the higher put \u2192 BUY \u2192 Vertical.", check: "Both legs appear in Order Entry, one BUY and one SELL." },
+        { id: "ds-2", do: "Change the short strike to about 0.30 delta. Do not send two separate orders.", check: "The ticket shows one net price, not two tickets." },
+        { id: "ds-3", do: "LMT at the mid of the net debit. DAY.", check: "The price is a debit. Max loss is that debit times 100. Max profit is the width minus the debit, times 100." },
+        { id: "ds-4", do: "Analyze trade \u2192 Risk Profile. Read max loss, max profit, and breakeven.", check: "Those three numbers match what you wrote on the card." },
+        { id: "ds-5", do: "Confirm and Send. After the fill, GTC the closing vertical at about 50% to 75% of max profit.", check: "Monitor shows one spread position and a working exit." }
+      ]
+    },
+    {
+      id: "credit-spread",
+      title: "Sell a spread (credit vertical)",
+      when: "You want to collect a credit with a capped loss. Bull put if you want the stock to stay above a strike. Bear call if you want it to stay below one.",
+      youAre: "One order, two legs, a net credit. Max loss is the width minus the credit. A 1-wide spread that pays $0.60 risks $0.40, and needs to win often enough to be worth it.",
+      steps: [
+        { id: "cs-1", do: "Use 30 to 45 days. Bull put: right-click the Bid of a put with delta about \u22120.20 to \u22120.30 \u2192 SELL \u2192 Vertical. Bear call: right-click the Bid of a call with delta about 0.20 to 0.30 \u2192 SELL \u2192 Vertical.", check: "The short leg is the one closer to the stock. The long leg is the protection farther out." },
+        { id: "cs-2", do: "Set the width so max loss is at most 2% of the account. Max loss = (width \u2212 credit) \xD7 100.", check: "You can afford that max loss on this one trade." },
+        { id: "cs-3", do: "LMT at the mid of the net credit. DAY. Open Risk Profile.", check: "Bull put breakeven is the short strike minus the credit. Bear call breakeven is the short strike plus the credit." },
+        { id: "cs-4", do: "Confirm and Send only after the confirmation says credit, both strikes, and a defined max loss.", check: "Nothing on the ticket is a naked short." },
+        { id: "cs-5", do: "After the fill, GTC buy-to-close the vertical at 50% of the credit. Add a price alert at the short strike. Plan to be out by 21 days left.", check: "The exit order is working the same day you enter." }
+      ]
+    }
+  ];
+
+  // src/ui/views/walkthrough.js
+  function stepsBlock(steps) {
+    const box = el("div", { class: "routine-steps" });
+    for (const step of steps) {
+      const checked = stepChecked(step.id);
+      const boxInput = el("input", { type: "checkbox" });
+      if (checked) boxInput.checked = true;
+      boxInput.addEventListener("change", () => markStep(step.id, boxInput.checked));
+      box.appendChild(el(
+        "label",
+        { class: "routine-step" },
+        boxInput,
+        el(
+          "span",
+          {},
+          el("div", {}, step.do),
+          el("div", { class: "small muted" }, "Check: " + step.check)
+        )
+      ));
+    }
+    return box;
+  }
+  function reportButton(screenId) {
+    return el("button", { class: "btn", onclick: () => {
+      const note = window.prompt("What looks different on your thinkorswim screen?");
+      if (note == null) return;
+      reportScreen(screenId, note);
+      toast("Saved. Follow the screen you see. We will re-check this label.", "gain");
+    } }, "This screen looks different");
+  }
+  function renderIndex2(root) {
+    root.appendChild(viewHeader("Trade routine", "How you pull a trade"));
+    root.appendChild(el(
+      "p",
+      { class: "sub", style: "max-width:68ch" },
+      "Open this page beside thinkorswim. Do the steps in order. The click happens in paperMoney, on an account number that starts with D-. Options Academy does not send the order."
+    ));
+    root.appendChild(el("p", { class: "small muted", style: "max-width:68ch" }, ROUTINE_SOURCE));
+    root.appendChild(el(
+      "div",
+      { class: "btn-row mt1" },
+      el("a", { class: "btn", href: "#/learn" }, "Back to my path"),
+      reportButton("routine-home")
+    ));
+    root.appendChild(el(
+      "a",
+      { class: "card mt2", href: "#/walkthrough/before", style: "text-decoration:none;color:inherit;display:block" },
+      el("div", { class: "eyebrow" }, "Every trade"),
+      el("h2", { style: "margin:4px 0" }, BEFORE.title),
+      el("p", { class: "sub", style: "margin:0" }, BEFORE.why)
+    ));
+    const grid = el("div", { class: "grid2 mt2" });
+    for (const play of PLAYS) {
+      grid.appendChild(el(
+        "a",
+        { class: "card", href: "#/walkthrough/" + play.id, style: "text-decoration:none;color:inherit" },
+        el("h3", { style: "margin:0 0 6px" }, play.title),
+        el("p", { class: "sub", style: "margin:0" }, play.when)
+      ));
+    }
+    root.appendChild(grid);
+  }
+  function renderPlay(root, id) {
+    const play = id === "before" ? BEFORE : PLAYS.find((p) => p.id === id);
+    if (!play) {
+      root.appendChild(el("p", {}, "That play is not in the routine."));
+      return;
+    }
+    root.appendChild(el("div", { class: "crumb" }, el("a", { href: "#/walkthrough" }, "\u2190 Trade routine")));
+    root.appendChild(viewHeader(id === "before" ? "Every trade" : "One play", play.title));
+    root.appendChild(el("p", { class: "sub", style: "max-width:68ch" }, play.why || play.when));
+    if (play.youAre) root.appendChild(el(
+      "div",
+      { class: "card", style: "max-width:68ch" },
+      el("div", { class: "eyebrow" }, "What you are actually doing"),
+      el("p", { style: "margin:6px 0 0" }, play.youAre)
+    ));
+    root.appendChild(stepsBlock(play.steps));
+    root.appendChild(el(
+      "div",
+      { class: "btn-row mt2" },
+      reportButton(play.id),
+      el("a", { class: "btn", href: "#/walkthrough" }, "All plays")
+    ));
+  }
+  var view19 = {
+    render(root, params) {
+      const id = params[0];
+      if (!id) return renderIndex2(root);
+      return renderPlay(root, id);
+    }
+  };
+
   // src/main.js
   function start4() {
     if (typeof window !== "undefined" && window.__OA_USER__) {
@@ -17386,7 +18583,7 @@ Reading these two parts tells Maria what she is really buying before she clicks.
       } catch {
       }
     }
-    boot({ home: view7, learn: view8, strategy: view9, greeks: view10, vol: view11, market: view12, risk: view13, progress: view14, journal: view15, missions: view6, legal: view4, calculator: view16, guide: view17, glossary: view18 });
+    boot({ home: view7, learn: view8, strategy: view9, greeks: view10, vol: view11, market: view12, risk: view13, progress: view14, journal: view15, missions: view6, legal: view4, calculator: view16, guide: view17, glossary: view18, walkthrough: view19 });
     try {
       init2();
     } catch {

@@ -1,5 +1,5 @@
-/* generated — precache v41fc479de3 */
-const CACHE = 'oa-41fc479de3';
+/* generated — precache vd8cff36846 */
+const CACHE = 'oa-d8cff36846';
 const ASSETS = ['./', './index.html', './app.js', './styles.css', './manifest.webmanifest', './icon.svg'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
