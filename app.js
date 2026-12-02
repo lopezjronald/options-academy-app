@@ -5800,7 +5800,7 @@
         ),
         shot.el
       );
-      const page = el(
+      const page2 = el(
         "div",
         { class: "fd-page" },
         hero,
@@ -5834,7 +5834,7 @@
         pricingStrip(),
         el("footer", { class: "fd-footer" }, simDisclaimer())
       );
-      page.querySelectorAll('a[href="#/market"], a[href="#/journal"], a[href="#/missions"]').forEach((a) => {
+      page2.querySelectorAll('a[href="#/market"], a[href="#/journal"], a[href="#/missions"]').forEach((a) => {
         a.addEventListener("click", (e) => {
           if (!profiles().length) {
             e.preventDefault();
@@ -5842,7 +5842,7 @@
           }
         });
       });
-      root.appendChild(page);
+      root.appendChild(page2);
       const paintTape = buildMiniTape(shot.tape);
       const sparkPts = buildSpark(shot.canvas);
       const tapeId = setInterval(paintTape, 1e3);
@@ -13023,6 +13023,13 @@ Reading these two parts tells Maria what she is really buying before she clicks.
     }
     return map;
   }
+  var plannedTitles = /* @__PURE__ */ new Map();
+  for (const row of [...pathways_default.newLessons || [], ...pathways_default.mindsetLessons || []]) {
+    if (row && row.id && row.title) plannedTitles.set(row.id, row.title);
+  }
+  function plannedTitle(id) {
+    return curriculumById().get(id)?.title || plannedTitles.get(id) || "";
+  }
   function pathwayById(id) {
     return (pathways_default.pathways || []).find((p) => p.id === id) || pathways_default.pathways[0];
   }
@@ -13172,6 +13179,435 @@ Reading these two parts tells Maria what she is really buying before she clicks.
     return LESSON_GUIDES[lessonId] || null;
   }
 
+  // docs/handoff/2026-12-02/03_psychology_track.json
+  var psychology_track_default = {
+    version: "2026-12-02",
+    program: {
+      id: "mindset",
+      title: "The Trader's Mind",
+      order: 3,
+      blurb: "The mental side of trading: thinking in probabilities, following your own rules, and staying steady through wins and losses."
+    },
+    contentRules: [
+      "Write every body fresh in plain English; paraphrase the books' ideas and never paste their text.",
+      "One everyday story per lesson, carried through every number.",
+      "3 quiz questions per lesson in the app's existing shape (q, choices[4], answer index, explain).",
+      "US English."
+    ],
+    tracks: [
+      {
+        id: "tm-probabilities",
+        program: "mindset",
+        title: "Thinking in Probabilities",
+        audience: "Before your first paper trade",
+        tier: "core",
+        description: "Why one trade's result says almost nothing, how a small edge pays over many trades, and how to accept a loss before it happens.",
+        modules: [
+          {
+            id: "tmm-anything-can-happen",
+            title: "Anything Can Happen",
+            lessons: [
+              {
+                id: "tm-being-right",
+                title: "Being Right Isn't the Goal",
+                objective: "Explain why one trade's result says almost nothing about your skill, using a 65% win rate over 20 trades.",
+                story: "A 75% free-throw shooter still misses one shot in four, and sometimes three in a row. Nobody tells her to change her form after one miss.",
+                drill: "Streak Lab: 20 trades at 65%, run 10 times, write down the longest losing streak.",
+                sim: "streaks",
+                bookIdea: "Trading in the Zone: wins and losses come in random order even with an edge",
+                body: "TO WRITE",
+                key_takeaways: [
+                  "TO WRITE"
+                ],
+                quiz: "TO WRITE: 3 questions, 4 choices each, answer index, explain"
+              },
+              {
+                id: "tm-be-the-casino",
+                title: "Be the Casino",
+                objective: "Show how a small edge repeated over many trades produces steady results, and why skipping trades breaks it.",
+                story: "A casino deals every hand of blackjack; it never picks which hands to play.",
+                drill: "Sliders for win rate, average win and average loss redraw 50 possible account paths over 20 trades.",
+                sim: "streaks",
+                bookIdea: "Trading in the Zone Ch 7 and Ch 11: think like the casino, not the gambler",
+                body: "TO WRITE",
+                key_takeaways: [
+                  "TO WRITE"
+                ],
+                quiz: "TO WRITE: 3 questions, 4 choices each, answer index, explain"
+              },
+              {
+                id: "tm-price-of-finding-out",
+                title: "The Price of Finding Out",
+                objective: "Set a trade's dollar loss and accept it before entry.",
+                story: "Science-fair supplies cost money whether or not the experiment works.",
+                drill: "The 20-loss test (one trade's max loss x 20), then type 'The most I can lose is $___, and I accept it' on a sample card.",
+                bookIdea: "Trading in the Zone: knowing the risk is not the same as accepting it; the fund manager whose stop wasn't acceptance",
+                body: "TO WRITE",
+                key_takeaways: [
+                  "TO WRITE"
+                ],
+                quiz: "TO WRITE: 3 questions, 4 choices each, answer index, explain"
+              }
+            ]
+          },
+          {
+            id: "tmm-feelings-vs-facts",
+            title: "Feelings vs. Facts",
+            lessons: [
+              {
+                id: "tm-four-fears",
+                title: "The Four Fears",
+                objective: "Name the fear behind a decision: being wrong, losing money, missing out, or leaving money on the table.",
+                story: "A spelling bee (being wrong), lost allowance (losing), the ice-cream truck driving off (missing out), a bike sold too cheap (money left behind).",
+                drill: "Sort 12 short scenarios by the fear driving them; add fear tags to the journal.",
+                bookIdea: "Trading in the Zone Ch 1: the four primary trading fears",
+                body: "TO WRITE",
+                key_takeaways: [
+                  "TO WRITE"
+                ],
+                quiz: "TO WRITE: 3 questions, 4 choices each, answer index, explain"
+              },
+              {
+                id: "tm-bitten-kid",
+                title: "The Bitten Kid",
+                objective: "Catch recent results bending how a setup feels.",
+                story: "A kid bitten by one dog is afraid of every dog, even friendly ones.",
+                drill: "Rate the same chart after a simulated 3-loss streak and after a 3-win streak, then reveal they were identical.",
+                bookIdea: "Trading in the Zone Ch 5: association",
+                body: "TO WRITE",
+                key_takeaways: [
+                  "TO WRITE"
+                ],
+                quiz: "TO WRITE: 3 questions, 4 choices each, answer index, explain"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        id: "tm-discipline",
+        program: "mindset",
+        title: "Discipline and Routine",
+        audience: "Alongside paper Trades 1-12",
+        tier: "core",
+        description: "Written rules, if-then plans, sizing, the pre-trade checklist, hands-off management and the nightly review.",
+        modules: [
+          {
+            id: "tmm-rules",
+            title: "Rules You Can Follow",
+            lessons: [
+              {
+                id: "tm-rules-written-down",
+                title: "Your Rules, Written Down",
+                objective: "Write a full rule set for one strategy: setup, entry, max loss, profit-taking, size, time limit, and what disqualifies a trade.",
+                story: "A recipe gives the same cake every time; cooking by feel doesn't.",
+                drill: "Rule Builder saves signed, dated rules to the My Rules page.",
+                bookIdea: "Both books: a written plan; Trading in the Zone principle 1, objective setups",
+                body: "TO WRITE",
+                key_takeaways: [
+                  "TO WRITE"
+                ],
+                quiz: "TO WRITE: 3 questions, 4 choices each, answer index, explain"
+              },
+              {
+                id: "tm-if-then-cards",
+                title: "If-Then Battle Cards",
+                objective: "Plan your response to the five moments that break traders.",
+                story: "A fire drill: you know the exit before there's smoke.",
+                drill: "Write 5 if-then plans (trade goes against me, big win, missed setup, tired, angry); the app checks each has an if and a then.",
+                bookIdea: "Research: implementation intentions (Gollwitzer and Sheeran 2006)",
+                body: "TO WRITE",
+                key_takeaways: [
+                  "TO WRITE"
+                ],
+                quiz: "TO WRITE: 3 questions, 4 choices each, answer index, explain"
+              },
+              {
+                id: "tm-size-before-click",
+                title: "Size Before You Click",
+                objective: "Size any spread with the three-step formula, including when to pass.",
+                story: "A rucksack has a weight limit, whatever you want to carry.",
+                drill: "Calculator quiz: $10,000 account, 2% risk; a $2.60 call is a pass, a $1.60 debit on a $5 spread is 1 contract, a $0.60 credit on a $2 spread is 1 contract.",
+                bookIdea: "How to Day Trade for a Living Ch 3: three-step risk management, translated to options",
+                body: "TO WRITE",
+                key_takeaways: [
+                  "TO WRITE"
+                ],
+                quiz: "TO WRITE: 3 questions, 4 choices each, answer index, explain"
+              }
+            ]
+          },
+          {
+            id: "tmm-routine",
+            title: "The Daily Routine",
+            lessons: [
+              {
+                id: "tm-pre-trade-checklist",
+                title: "The Pre-Trade Checklist",
+                objective: "Run the readiness check and the trade card in under 3 minutes.",
+                story: "A pilot runs the preflight checklist on flight 1 and flight 1,000.",
+                drill: "Timed checklist on a sample option-chain row; the timer tightens with each rep (the five glances: delta, days, IV percentile, expected move, size).",
+                bookIdea: "Research: surgical safety checklist; Lesson Clarity Notes: Greeks as a car dashboard",
+                body: "TO WRITE",
+                key_takeaways: [
+                  "TO WRITE"
+                ],
+                quiz: "TO WRITE: 3 questions, 4 choices each, answer index, explain"
+              },
+              {
+                id: "tm-hide-scoreboard",
+                title: "Hide the Scoreboard",
+                objective: "Manage open trades at set check-in times, judging price levels instead of dollars.",
+                story: "A pilot in clouds flies by instruments, not by looking out the window.",
+                drill: "A week of practice-market missions with dollar profit hidden; open trades shown in R.",
+                bookIdea: "How to Day Trade for a Living: hide the P&L; Trading in the Zone: now moment",
+                body: "TO WRITE",
+                key_takeaways: [
+                  "TO WRITE"
+                ],
+                quiz: "TO WRITE: 3 questions, 4 choices each, answer index, explain"
+              },
+              {
+                id: "tm-nightly-review",
+                title: "The Nightly Review",
+                objective: "Grade a trade's process A to F before seeing its result.",
+                story: "A coach reviews game film for decisions, not just the score.",
+                drill: "Grade 5 sample trades, then reveal their outcomes; a losing A trade is a good trade.",
+                bookIdea: "Research: outcome bias (Baron and Hershey 1988)",
+                body: "TO WRITE",
+                key_takeaways: [
+                  "TO WRITE"
+                ],
+                quiz: "TO WRITE: 3 questions, 4 choices each, answer index, explain"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        id: "tm-consistency",
+        program: "mindset",
+        title: "Becoming Consistent",
+        audience: "Right before the 20-trade sample",
+        tier: "stretch",
+        description: "Trading in samples of 20, not chasing or feeding losers, the hot-streak trap, tilt, and building self-trust.",
+        modules: [
+          {
+            id: "tmm-samples",
+            title: "Samples, Not Single Trades",
+            lessons: [
+              {
+                id: "tm-samples-of-20",
+                title: "Trading in Samples of 20",
+                objective: "Plan a 20-trade sample with fixed rules and size, and judge it only at the end.",
+                story: "A scientist doesn't stop an experiment after one result.",
+                drill: "Sample planner: setup, size, exits, what gets logged; then start a sample20 mission.",
+                bookIdea: "Trading in the Zone Ch 11: the casino exercise",
+                body: "TO WRITE",
+                key_takeaways: [
+                  "TO WRITE"
+                ],
+                quiz: "TO WRITE: 3 questions, 4 choices each, answer index, explain"
+              },
+              {
+                id: "tm-dont-chase-dont-feed",
+                title: "Don't Chase, Don't Feed",
+                objective: "Let missed trades go, and never add to or roll a loser just to avoid booking the loss.",
+                story: "Running after an ice-cream truck that's gone (another comes tomorrow); digging deeper to get out of a hole.",
+                drill: "Decision tree: chase, wait or pass, with simulated outcomes.",
+                bookIdea: "How to Day Trade for a Living: never average down, never chase; research: disposition effect (Odean 1998)",
+                body: "TO WRITE",
+                key_takeaways: [
+                  "TO WRITE"
+                ],
+                quiz: "TO WRITE: 3 questions, 4 choices each, answer index, explain"
+              },
+              {
+                id: "tm-hot-streak-trap",
+                title: "The Hot-Streak Trap",
+                objective: "Keep size steady after wins.",
+                story: "Driving faster after a week without a speeding ticket.",
+                drill: "After a simulated winning streak the app offers double size; declining earns a badge.",
+                bookIdea: "Trading in the Zone: euphoria; research: overconfidence (Barber and Odean 2000)",
+                body: "TO WRITE",
+                key_takeaways: [
+                  "TO WRITE"
+                ],
+                quiz: "TO WRITE: 3 questions, 4 choices each, answer index, explain"
+              }
+            ]
+          },
+          {
+            id: "tmm-self-trust",
+            title: "Building Self-Trust",
+            lessons: [
+              {
+                id: "tm-tilt-and-pause",
+                title: "Tilt and the Pause",
+                objective: "Name your triggers and use the 48-hour pause.",
+                story: "Pulling over when road rage starts.",
+                drill: "Trigger map plus pause settings (2 losses in a row or a -3% day).",
+                bookIdea: "Both books; research: emotional reactivity (Lo, Repin and Steenbarger 2005)",
+                body: "TO WRITE",
+                key_takeaways: [
+                  "TO WRITE"
+                ],
+                quiz: "TO WRITE: 3 questions, 4 choices each, answer index, explain"
+              },
+              {
+                id: "tm-mistakes-without-shame",
+                title: "Mistakes Without Shame",
+                objective: "Log errors calmly and know when judgment calls are allowed.",
+                story: "The author's running rule: each run, go one step farther than last time.",
+                drill: "Error log (what I noticed, what I'll do next time) plus the three stages: rules, then judgment, then intuition.",
+                bookIdea: "Trading in the Zone Ch 11: self-discipline and the stages of a trader",
+                body: "TO WRITE",
+                key_takeaways: [
+                  "TO WRITE"
+                ],
+                quiz: "TO WRITE: 3 questions, 4 choices each, answer index, explain"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    mindsetCheck: {
+      schedule: "at signup, then monthly; required at Gate 1 (score >= 8)",
+      items: [
+        {
+          n: 1,
+          statement: "If I lose three trades in a row, my strategy is probably broken.",
+          healthy: "disagree"
+        },
+        {
+          n: 2,
+          statement: "A good trade is one that made money.",
+          healthy: "disagree"
+        },
+        {
+          n: 3,
+          statement: "Before I enter, I know the most I can lose and I'm at peace with it.",
+          healthy: "agree"
+        },
+        {
+          n: 4,
+          statement: "When a trade goes against me, I should give it more room to come back.",
+          healthy: "disagree"
+        },
+        {
+          n: 5,
+          statement: "Skipping a setup that fits my rules is fine if I have a bad feeling.",
+          healthy: "disagree"
+        },
+        {
+          n: 6,
+          statement: "After a big win, I can afford a bigger next trade.",
+          healthy: "disagree"
+        },
+        {
+          n: 7,
+          statement: "I judge my week by how many rules I followed, not by my profit.",
+          healthy: "agree"
+        },
+        {
+          n: 8,
+          statement: "The more I study, the more often I'll know what the market does next.",
+          healthy: "disagree"
+        },
+        {
+          n: 9,
+          statement: "When I miss a move, I should jump in late so I don't miss all of it.",
+          healthy: "disagree"
+        },
+        {
+          n: 10,
+          statement: "A mistake tells me what to practice next, not what I'm worth.",
+          healthy: "agree"
+        }
+      ]
+    },
+    exampleLessonComplete: {
+      id: "tm-being-right",
+      quiz: [
+        {
+          q: "Your rules win about 65% of the time. You lose your first three trades. What does that tell you?",
+          choices: [
+            "The rules are broken",
+            "Very little; streaks like this are normal",
+            "You should double your size to win it back",
+            "You should switch strategies"
+          ],
+          answer: 1,
+          explain: "With a 65% win rate, three losses in a row will show up now and then over many trades. Judge the rules after 20 trades."
+        }
+      ]
+    }
+  };
+
+  // src/content/mindset.js
+  var MINDSET_PROGRAM = {
+    id: "mindset",
+    order: psychology_track_default.program?.order ?? 3,
+    title: psychology_track_default.program?.title || "The Trader's Mind",
+    blurb: psychology_track_default.program?.blurb || "The mental side of trading: probabilities, your own rules, and staying steady."
+  };
+  function page(lesson, tier2) {
+    const story = typeof lesson.story === "string" ? lesson.story.trim() : "";
+    const objective = typeof lesson.objective === "string" ? lesson.objective.trim() : "";
+    const body = story || objective;
+    return {
+      id: lesson.id,
+      title: lesson.title,
+      objective,
+      body,
+      key_takeaways: [],
+      quiz: [],
+      tier: tier2,
+      program: "mindset"
+    };
+  }
+  var tracks = null;
+  var byId2 = null;
+  function mindsetTracks() {
+    if (tracks) return tracks;
+    tracks = (psychology_track_default.tracks || []).map((t, trackIndex) => {
+      const tier2 = trackIndex < 2 ? "core" : "stretch";
+      return {
+        id: t.id,
+        program: "mindset",
+        title: t.title,
+        audience: t.audience || "",
+        description: t.description || "",
+        modules: (t.modules || []).map((m) => ({
+          id: m.id,
+          title: m.title,
+          lessons: (m.lessons || []).map((l) => page(l, tier2))
+        }))
+      };
+    });
+    return tracks;
+  }
+  function mindsetLesson(id) {
+    if (!byId2) {
+      byId2 = /* @__PURE__ */ new Map();
+      for (const t of mindsetTracks()) {
+        for (const m of t.modules) {
+          for (const l of m.lessons) {
+            byId2.set(l.id, {
+              ...l,
+              trackId: t.id,
+              trackTitle: t.title,
+              moduleId: m.id,
+              moduleTitle: m.title
+            });
+          }
+        }
+      }
+    }
+    return byId2.get(id) || null;
+  }
+
   // src/ui/views/learn.js
   var SIM_LINKS = {
     strategy: { href: "#/strategy", label: "Open the Strategy Lab", icon: "\u{1F9E9}" },
@@ -13255,7 +13691,8 @@ Reading these two parts tells Maria what she is really buying before she clicks.
       order: 2,
       title: "Volatility & Pricing",
       blurb: "The engine under every option price \u2014 what a premium is really made of, the cost of time, and how volatility sets the dial."
-    }
+    },
+    mindset: { order: MINDSET_PROGRAM.order, title: MINDSET_PROGRAM.title, blurb: MINDSET_PROGRAM.blurb }
   };
   var MODULE_TIER = {
     // Options Essentials
@@ -13283,7 +13720,13 @@ Reading these two parts tells Maria what she is really buying before she clicks.
     "vpm-reading": "core",
     "vgm-risk": "stretch",
     "vsm-shape": "stretch",
-    "vdm-hedge": "pro"
+    "vdm-hedge": "pro",
+    "tmm-anything-can-happen": "core",
+    "tmm-feelings-vs-facts": "core",
+    "tmm-rules": "core",
+    "tmm-routine": "core",
+    "tmm-samples": "stretch",
+    "tmm-self-trust": "stretch"
   };
   var TIER_META = {
     core: { label: "Core", hint: "Foundational \u2014 everyone should do these." },
@@ -13336,25 +13779,32 @@ Reading these two parts tells Maria what she is really buying before she clicks.
       el("a", { class: "btn", href: "#/walkthrough" }, "Trade routine")
     );
   }
+  function openLesson(id) {
+    return curriculumById().get(id) || mindsetLesson(id);
+  }
   function renderMyPath(root) {
     const p = active();
     const pathwayId = activePathwayId(p);
     const pw = pathwayById(pathwayId);
-    const known = curriculumById();
     const gate = gate1Snapshot(p);
-    const next = gate.nextWritten;
+    const rows2 = flatLessons(pathwayId);
+    const next = rows2.find((r) => {
+      const lesson = openLesson(r.id);
+      return lesson && lesson.body && !(p && p.lessons[r.id]);
+    }) || null;
+    const nextLesson = next ? openLesson(next.id) : null;
     root.appendChild(viewHeader("My path", pw.title));
     root.appendChild(pathTabs("path"));
     root.appendChild(el(
       "p",
       { class: "sub", style: "max-width:68ch" },
-      'Work the stages in order. Lessons that say "still being written" are on the path and are not in the library yet. The Library tab is every program, the way it was.'
+      "Six stages, in order. A title you can click is a lesson you can read now. The Trader's Mind is its own section in the Library."
     ));
     root.appendChild(el(
       "div",
       { class: "card" },
       el("div", { class: "eyebrow" }, "Do this next"),
-      el("h2", { style: "margin:4px 0" }, next ? known.get(next.id)?.title || next.id : "Every written lesson on this path is marked done"),
+      el("h2", { style: "margin:4px 0" }, nextLesson ? nextLesson.title : "Every lesson you can open on this path is marked done"),
       next ? el("p", { class: "sub", style: "margin:0 0 8px" }, next.stageTitle + (next.stageNote ? " \u2014 " + next.stageNote : "")) : null,
       el(
         "div",
@@ -13367,45 +13817,45 @@ Reading these two parts tells Maria what she is really buying before she clicks.
       "div",
       { class: "card mt2" },
       el("div", { class: "eyebrow" }, gate.name),
-      el("p", { class: "sub", style: "margin:4px 0 8px" }, 'This gate is a checklist. It does not lock the lessons. A quiz under 80% on a lesson you already finished shows "Quick retake recommended" and stays open.'),
       el(
-        "ul",
-        { class: "sub", style: "margin:0;padding-left:18px;line-height:1.55" },
-        el("li", {}, (gate.quizMet ? "Met. " : "Not yet. ") + gate.quizLabel + (gate.unwritten ? ` ${gate.unwritten} lessons on the path are still being written.` : "")),
-        el("li", {}, (gate.paperMet ? "Met. " : "Not yet. ") + gate.paperLabel),
-        el("li", {}, (gate.rulesMet ? "Met. " : "Not yet. ") + "Signed trading rules. The rules page comes in the next build."),
-        el("li", {}, (gate.mindsetMet ? "Met. " : "Not yet. ") + "Mindset Check of 8 or higher. That check comes with the Trader's Mind lessons.")
+        "p",
+        { class: "sub", style: "margin:4px 0 0" },
+        "Finish the lessons you can open, then log your paper trades in the journal. This checklist does not lock a lesson you already finished."
       )
     ));
-    const rows2 = flatLessons(pathwayId);
     let lastStage = -1;
+    let card = null;
     let list2 = null;
+    let pending = [];
+    function finishStage() {
+      if (!card) return;
+      if (list2 && list2.childNodes.length) card.appendChild(list2);
+      const titles = pending.filter(Boolean);
+      if (titles.length) {
+        card.appendChild(el(
+          "p",
+          { class: "small muted", style: "margin:8px 0 0" },
+          "Not in the app yet: " + titles.join(" \xB7 ") + "."
+        ));
+      }
+      pending = [];
+    }
     for (const row of rows2) {
       if (row.stageIndex !== lastStage) {
+        finishStage();
         lastStage = row.stageIndex;
-        const card = el("div", { class: "card mt2" });
+        card = el("div", { class: "card mt2" });
         card.appendChild(el("div", { class: "eyebrow" }, `Stage ${row.stageIndex + 1} of ${row.stageCount}`));
         card.appendChild(el("h3", { style: "margin:2px 0 4px" }, row.stageTitle));
         if (row.stageNote) card.appendChild(el("p", { class: "small muted", style: "margin:0 0 8px" }, row.stageNote));
         list2 = el("div", { class: "lesson-list" });
-        card.appendChild(list2);
         root.appendChild(card);
       }
-      const lesson = known.get(row.id);
+      const lesson = openLesson(row.id);
+      const title = lesson?.title || plannedTitle(row.id);
+      if (!title) continue;
       const done = p && p.lessons[row.id];
-      if (!lesson) {
-        list2.appendChild(el(
-          "div",
-          { class: "lesson-item" },
-          el("span", { class: "lcheck" }, "\xB7"),
-          el(
-            "span",
-            {},
-            el("div", { class: "lt" }, row.id),
-            el("div", { class: "lo" }, "Still being written. It stays on the path.")
-          )
-        ));
-      } else {
+      if (lesson && lesson.body) {
         list2.appendChild(el(
           "a",
           { class: "lesson-item" + (done ? " done" : ""), href: "#/learn/lesson/" + row.id },
@@ -13417,8 +13867,11 @@ Reading these two parts tells Maria what she is really buying before she clicks.
             el("div", { class: "lo" }, lesson.objective)
           )
         ));
+      } else {
+        pending.push(title);
       }
     }
+    finishStage();
   }
   function renderIndex(root) {
     root.appendChild(viewHeader("Library", "Every program, module by module"));
@@ -13430,7 +13883,7 @@ Reading these two parts tells Maria what she is really buying before she clicks.
       el("a", { class: "btn", href: "#/calculator" }, icon("grid"), " Calculator")
     ));
     const byProg = /* @__PURE__ */ new Map();
-    for (const t of curriculum.tracks) {
+    for (const t of [...curriculum.tracks, ...mindsetTracks()]) {
       const pid2 = t.program || "essentials";
       if (!byProg.has(pid2)) byProg.set(pid2, []);
       byProg.get(pid2).push(t);
@@ -13471,7 +13924,7 @@ Reading these two parts tells Maria what she is really buying before she clicks.
     }
   }
   function renderTrack(root, tid) {
-    const t = curriculum.tracks.find((x) => x.id === tid);
+    const t = curriculum.tracks.find((x) => x.id === tid) || mindsetTracks().find((x) => x.id === tid);
     if (!t) {
       root.appendChild(el("p", {}, "Track not found."));
       return;
@@ -13484,11 +13937,13 @@ Reading these two parts tells Maria what she is really buying before she clicks.
     root.appendChild(el("div", { class: "eyebrow" }, t.audience));
     root.appendChild(el("h1", {}, t.title));
     root.appendChild(el("p", { class: "sub", style: "max-width:68ch" }, t.description || ""));
-    root.appendChild(el(
-      "div",
-      { class: "btn-row mt1" },
-      el("a", { class: "btn", href: "#/guide/" + t.id }, icon("bookOpen"), " Study guide")
-    ));
+    if (t.program !== "mindset") {
+      root.appendChild(el(
+        "div",
+        { class: "btn-row mt1" },
+        el("a", { class: "btn", href: "#/guide/" + t.id }, icon("bookOpen"), " Study guide")
+      ));
+    }
     root.appendChild(el(
       "div",
       { class: "tier-legend" },
@@ -13545,7 +14000,7 @@ Reading these two parts tells Maria what she is really buying before she clicks.
       for (const l of m.lessons) {
         const done = p && p.lessons[l.id];
         const lessonIdxInTrack = flatIds.indexOf(l.id);
-        const tierLocked = lessonTierLocked(tid, lessonIdxInTrack);
+        const tierLocked = t.program === "mindset" ? false : lessonTierLocked(tid, lessonIdxInTrack);
         if (st.unlocked && !tierLocked) {
           list2.appendChild(el(
             "a",
@@ -13590,12 +14045,18 @@ Reading these two parts tells Maria what she is really buying before she clicks.
   function renderLesson(root, lid) {
     const lessons = allLessons();
     const idx = lessons.findIndex((l2) => l2.id === lid);
-    if (idx < 0) {
+    let l = idx >= 0 ? lessons[idx] : mindsetLesson(lid);
+    let next = idx >= 0 ? lessons[idx + 1] : null;
+    if (!l) {
       root.appendChild(el("p", {}, "Lesson not found."));
       return;
     }
-    const l = lessons[idx];
-    const next = lessons[idx + 1];
+    if (idx < 0) {
+      const track3 = mindsetTracks().find((t) => t.id === l.trackId);
+      const flat = (track3?.modules || []).flatMap((m) => m.lessons);
+      const at = flat.findIndex((x) => x.id === lid);
+      next = at >= 0 && flat[at + 1] ? mindsetLesson(flat[at + 1].id) : null;
+    }
     const p = active();
     root.appendChild(el(
       "div",
@@ -13611,7 +14072,7 @@ Reading these two parts tells Maria what she is really buying before she clicks.
     const track2 = curriculum.tracks.find((t) => t.id === l.trackId);
     const flatIds = (track2?.modules || []).flatMap((m) => m.lessons.map((x) => x.id));
     const lessonIdxInTrack = flatIds.indexOf(lid);
-    if (lessonTierLocked(l.trackId, lessonIdxInTrack)) {
+    if (l.program !== "mindset" && lessonTierLocked(l.trackId, lessonIdxInTrack)) {
       const freeDemos = DEMOS.filter((d) => d.lessonId === lid);
       root.appendChild(el(
         "div",
@@ -13792,8 +14253,9 @@ Reading these two parts tells Maria what she is really buying before she clicks.
         actions
       ));
     }
+    const questions = Array.isArray(l.quiz) ? l.quiz : [];
     const quizBox = el("div", { class: "card mt2", style: "max-width:68ch" });
-    root.appendChild(quizBox);
+    if (questions.length) root.appendChild(quizBox);
     const doneBtn = el("button", { class: "btn primary", disabled: !(p && p.lessons[l.id]) ? true : false }, "");
     const already = p && p.lessons[l.id];
     function refreshDoneBtn(enabled2) {
@@ -13801,7 +14263,7 @@ Reading these two parts tells Maria what she is really buying before she clicks.
       doneBtn.disabled = !enabled2 && !(p && p.lessons[l.id]);
       if (p && p.lessons[l.id]) doneBtn.disabled = true;
     }
-    quiz(quizBox, l.quiz || [], {
+    if (questions.length) quiz(quizBox, questions, {
       onDone: (score, total) => {
         quizDone(l.id, score, total);
         quizBox.appendChild(el("div", { class: "big-result" }, `${score}/${total} ${score === total ? "\u2014 perfect!" : score >= total * 0.6 ? "\u2014 nice work" : "\u2014 review and retry anytime"}`));
@@ -13818,7 +14280,7 @@ Reading these two parts tells Maria what she is really buying before she clicks.
     if (next && isLessonUnlocked(next.id)) {
       footer.appendChild(el("a", { class: "btn", href: "#/learn/lesson/" + next.id }, "Next: " + next.title + " \u2192"));
     }
-    refreshDoneBtn(already || !(l.quiz || []).length);
+    refreshDoneBtn(already || !questions.length);
     root.appendChild(footer);
   }
   var view8 = {
@@ -18266,8 +18728,8 @@ Reading these two parts tells Maria what she is really buying before she clicks.
   }
   function buildGlossary() {
     const byKey = /* @__PURE__ */ new Map();
-    const tracks = curriculum?.tracks || [];
-    for (const track2 of tracks) {
+    const tracks2 = curriculum?.tracks || [];
+    for (const track2 of tracks2) {
       for (const mod of track2.modules || []) {
         for (const lesson of mod.lessons || []) {
           const sentences = splitSentences(lesson.body);
