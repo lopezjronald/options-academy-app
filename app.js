@@ -10,33 +10,33 @@
     return 0.5 * (1 + sign * y);
   }
   function d1d2(p) {
-    const r = p.r ?? 0.04, q = p.q ?? 0;
+    const r = p.r ?? 0.04, q2 = p.q ?? 0;
     const v = Math.max(p.v, 1e-6), T2 = Math.max(p.T, 1e-6);
-    const d1 = (Math.log(p.S / p.K) + (r - q + 0.5 * v * v) * T2) / (v * Math.sqrt(T2));
-    return { d1, d2: d1 - v * Math.sqrt(T2), r, q, v, T: T2 };
+    const d1 = (Math.log(p.S / p.K) + (r - q2 + 0.5 * v * v) * T2) / (v * Math.sqrt(T2));
+    return { d1, d2: d1 - v * Math.sqrt(T2), r, q: q2, v, T: T2 };
   }
   function price(p) {
     if (p.T <= 0) {
       return p.type === "call" ? Math.max(0, p.S - p.K) : Math.max(0, p.K - p.S);
     }
-    const { d1, d2, r, q, T: T2 } = d1d2(p);
+    const { d1, d2, r, q: q2, T: T2 } = d1d2(p);
     if (p.type === "call") {
-      return p.S * Math.exp(-q * T2) * ncdf(d1) - p.K * Math.exp(-r * T2) * ncdf(d2);
+      return p.S * Math.exp(-q2 * T2) * ncdf(d1) - p.K * Math.exp(-r * T2) * ncdf(d2);
     }
-    return p.K * Math.exp(-r * T2) * ncdf(-d2) - p.S * Math.exp(-q * T2) * ncdf(-d1);
+    return p.K * Math.exp(-r * T2) * ncdf(-d2) - p.S * Math.exp(-q2 * T2) * ncdf(-d1);
   }
   function greeks(p) {
     if (p.T <= 0) {
       const itm = p.type === "call" ? p.S > p.K : p.S < p.K;
       return { price: price(p), delta: itm ? p.type === "call" ? 1 : -1 : 0, gamma: 0, theta: 0, vega: 0, rho: 0 };
     }
-    const { d1, d2, r, q, v, T: T2 } = d1d2(p);
-    const eqT = Math.exp(-q * T2), erT = Math.exp(-r * T2);
+    const { d1, d2, r, q: q2, v, T: T2 } = d1d2(p);
+    const eqT = Math.exp(-q2 * T2), erT = Math.exp(-r * T2);
     const pdf1 = npdf(d1);
     const delta = p.type === "call" ? eqT * ncdf(d1) : eqT * (ncdf(d1) - 1);
     const gamma = eqT * pdf1 / (p.S * v * Math.sqrt(T2));
     const vega = p.S * eqT * pdf1 * Math.sqrt(T2) / 100;
-    const thetaYr = p.type === "call" ? -p.S * eqT * pdf1 * v / (2 * Math.sqrt(T2)) - r * p.K * erT * ncdf(d2) + q * p.S * eqT * ncdf(d1) : -p.S * eqT * pdf1 * v / (2 * Math.sqrt(T2)) + r * p.K * erT * ncdf(-d2) - q * p.S * eqT * ncdf(-d1);
+    const thetaYr = p.type === "call" ? -p.S * eqT * pdf1 * v / (2 * Math.sqrt(T2)) - r * p.K * erT * ncdf(d2) + q2 * p.S * eqT * ncdf(d1) : -p.S * eqT * pdf1 * v / (2 * Math.sqrt(T2)) + r * p.K * erT * ncdf(-d2) - q2 * p.S * eqT * ncdf(-d1);
     const rho = p.type === "call" ? p.K * T2 * erT * ncdf(d2) / 100 : -p.K * T2 * erT * ncdf(-d2) / 100;
     return { price: price(p), delta, gamma, theta: thetaYr / TRADING_YEAR, vega, rho };
   }
@@ -1257,22 +1257,22 @@
   function snapshot(sym, leg) {
     const S02 = feed.quote(sym).S, day0 = feed.day;
     if (leg.kind === "stock") return { ...leg, g0: { S0: S02, day0 }, slip: 0 };
-    const q = feed.optQuote(sym, leg.strike, leg.expDay, leg.kind);
+    const q2 = feed.optQuote(sym, leg.strike, leg.expDay, leg.kind);
     return { ...leg, g0: {
       S0: S02,
       day0,
-      iv0: q.iv,
-      delta0: q.delta,
-      gamma0: q.gamma,
-      theta0: q.theta,
-      vega0: q.vega,
-      mid0: q.mid
-    }, slip: leg.side * (leg.entry - q.mid) };
+      iv0: q2.iv,
+      delta0: q2.delta,
+      gamma0: q2.gamma,
+      theta0: q2.theta,
+      vega0: q2.vega,
+      mid0: q2.mid
+    }, slip: leg.side * (leg.entry - q2.mid) };
   }
   function touch(sym, leg, closing = false) {
     if (leg.kind === "stock") return feed.quote(sym).S;
-    const q = feed.optQuote(sym, leg.strike, leg.expDay, leg.kind);
-    return (closing ? -leg.side : leg.side) > 0 ? q.ask : q.bid;
+    const q2 = feed.optQuote(sym, leg.strike, leg.expDay, leg.kind);
+    return (closing ? -leg.side : leg.side) > 0 ? q2.ask : q2.bid;
   }
   var feesFor = (legs) => legs.reduce((sum, l) => sum + (l.kind === "stock" ? 0 : FEE * l.qty), 0);
   var emptyBuckets = () => ({ delta: 0, gamma: 0, theta: 0, vega: 0, slippage: 0 });
@@ -1283,11 +1283,11 @@
     const scale = leg.side * leg.qty * mult2(leg);
     if (leg.kind === "stock") b.delta = scale * dS;
     else {
-      const q = feed.optQuote(sym, leg.strike, leg.expDay, leg.kind);
+      const q2 = feed.optQuote(sym, leg.strike, leg.expDay, leg.kind);
       b.delta = scale * g.delta0 * dS;
       b.gamma = scale * 0.5 * g.gamma0 * dS ** 2;
       b.theta = scale * g.theta0 * (day - g.day0);
-      b.vega = scale * g.vega0 * (q.iv - g.iv0) * 100;
+      b.vega = scale * g.vega0 * (q2.iv - g.iv0) * 100;
       b.slippage = -(leg.slip || 0) * leg.qty * 100;
     }
     return b;
@@ -2821,8 +2821,8 @@
     if (!S || S.status !== "active") return { err: "No active mission" };
     const legs = legsSpec.map((l) => {
       if (l.kind === "stock") return { ...l, entry: S.market.quote(sym).S };
-      const q = S.market.optQuote(sym, l.strike, l.expDay, l.kind);
-      return { ...l, entry: l.side > 0 ? q.ask : q.bid };
+      const q2 = S.market.optQuote(sym, l.strike, l.expDay, l.kind);
+      return { ...l, entry: l.side > 0 ? q2.ask : q2.bid };
     });
     if (!isDefinedRisk(legs)) return { err: "Missions allow defined-risk positions only \u2014 cap your downside first." };
     const cost = entryCost(legs);
@@ -2846,8 +2846,8 @@
     const pos = S.positions[i];
     const val = pos.legs.reduce((s2, l) => {
       if (l.kind === "stock") return s2 + l.side * l.qty * S.market.quote(pos.sym).S;
-      const q = S.market.optQuote(pos.sym, l.strike, l.expDay, l.kind);
-      return s2 + l.side * l.qty * 100 * (l.side > 0 ? q.bid : q.ask);
+      const q2 = S.market.optQuote(pos.sym, l.strike, l.expDay, l.kind);
+      return s2 + l.side * l.qty * 100 * (l.side > 0 ? q2.bid : q2.ask);
     }, 0);
     const fees = pos.legs.filter((l) => l.kind !== "stock").reduce((s2, l) => s2 + FEE2 * l.qty, 0);
     S.cash += val - fees + (pos.reserved || 0);
@@ -4443,10 +4443,10 @@
     const i = raw.indexOf("?");
     if (i < 0) return;
     const path = raw.slice(0, i) || "upgrade";
-    const q = new URLSearchParams(raw.slice(i + 1));
-    if (!q.has("success")) return;
-    q.delete("success");
-    const next = q.toString() ? `#/${path}?${q}` : `#/${path}`;
+    const q2 = new URLSearchParams(raw.slice(i + 1));
+    if (!q2.has("success")) return;
+    q2.delete("success");
+    const next = q2.toString() ? `#/${path}?${q2}` : `#/${path}`;
     history.replaceState(null, "", next);
   }
   async function startCheckout(plan, btn, other) {
@@ -4491,9 +4491,9 @@
       }
       const lim = FREE_LIMITS;
       let paid = tier() === "pro";
-      const q = hashQuery();
+      const q2 = hashQuery();
       const live = configured2();
-      if (q.success === "1") {
+      if (q2.success === "1") {
         const banner = el(
           "div",
           { class: "upgrade-welcome card mt0" },
@@ -5553,17 +5553,17 @@
       inner.innerHTML = "";
       const list2 = market.list().slice(0, 8);
       for (const t of list2) {
-        const q = market.quote(t.sym);
-        const up = (q?.chg ?? 0) >= 0;
+        const q2 = market.quote(t.sym);
+        const up = (q2?.chg ?? 0) >= 0;
         inner.appendChild(el(
           "span",
           { class: "fd-tq" },
           el("span", { class: "sym" }, t.sym),
-          el("span", { class: "px num" }, F.usd(q?.S)),
+          el("span", { class: "px num" }, F.usd(q2?.S)),
           el(
             "span",
             { class: "chg num " + (up ? "up" : "down") },
-            (up ? "\u25B2" : "\u25BC") + F.pctSigned(q?.chgPct ?? 0)
+            (up ? "\u25B2" : "\u25BC") + F.pctSigned(q2?.chgPct ?? 0)
           )
         ));
       }
@@ -6787,9 +6787,9 @@
       });
     }
     function atmStrike2(mkt, s2) {
-      const q = mkt.quote(s2);
+      const q2 = mkt.quote(s2);
       const strikes = mkt.strikes(s2);
-      return strikes.reduce((a, b) => Math.abs(b - q.S) < Math.abs(a - q.S) ? b : a);
+      return strikes.reduce((a, b) => Math.abs(b - q2.S) < Math.abs(a - q2.S) ? b : a);
     }
     function strikeAt(mkt, s2, off) {
       const strikes = mkt.strikes(s2);
@@ -6823,8 +6823,8 @@
       if (!legsSpec.length) return 0;
       return legsSpec.reduce((s2, L) => {
         if (L.kind === "stock") return s2 + L.side * L.qty * S2.market.quote(sym).S;
-        const q = S2.market.optQuote(sym, L.strike, L.expDay, L.kind);
-        const px = L.side > 0 ? q.ask : q.bid;
+        const q2 = S2.market.optQuote(sym, L.strike, L.expDay, L.kind);
+        const px = L.side > 0 ? q2.ask : q2.bid;
         return s2 + L.side * L.qty * 100 * px;
       }, 0);
     }
@@ -6925,7 +6925,7 @@
       const mainSym = (S2.def.objectives || []).find((o) => o.sym)?.sym || sym;
       if (S2.market.tickers[mainSym]) sym = mainSym;
       const t = S2.market.tickers[sym];
-      const q = S2.market.quote(sym);
+      const q2 = S2.market.quote(sym);
       mktCard.appendChild(el(
         "div",
         { class: "flex-between" },
@@ -6935,7 +6935,7 @@
       mktCard.appendChild(el(
         "div",
         { class: "pos-greeks mb1" },
-        el("span", { class: "num" }, F.usd(q.S)),
+        el("span", { class: "num" }, F.usd(q2.S)),
         el("span", { class: "num" }, F.usd(equity2(), 0) + " equity")
       ));
       const priceBox = el("div", {});
@@ -11479,14 +11479,14 @@ Reading these two parts tells Maria what she is really buying before she clicks.
   function renderTape() {
     tapeInner.innerHTML = "";
     for (const t of market.list()) {
-      const q = market.quote(t.sym);
-      const up = q.chg >= 0;
+      const q2 = market.quote(t.sym);
+      const up = q2.chg >= 0;
       tapeInner.appendChild(el(
         "span",
         { class: "oa-tq", onclick: () => location.hash = "#/market/" + t.sym },
         el("span", { class: "sym" }, t.sym),
-        el("span", { class: "px" }, F.usd(q.S)),
-        el("span", { class: "chg " + (up ? "up" : "down") }, (up ? "\u25B2" : "\u25BC") + F.pctSigned(q.chgPct))
+        el("span", { class: "px" }, F.usd(q2.S)),
+        el("span", { class: "chg " + (up ? "up" : "down") }, (up ? "\u25B2" : "\u25BC") + F.pctSigned(q2.chgPct))
       ));
     }
     clockEl.textContent = market.clockLabel() + " \xB7 " + (market.running ? market.speed + "\xD7" : "paused");
@@ -13545,6 +13545,826 @@ Reading these two parts tells Maria what she is really buying before she clicks.
     }
   };
 
+  // src/content/mindset-lessons.js
+  function q(question, choices, answer, explain) {
+    return { q: question, choices, answer, explain };
+  }
+  var writtenLessons = {
+    "tm-being-right": {
+      body: `A 75% free-throw shooter still misses one shot in four, and some nights she misses three in a row. Nobody walks onto the court and tells her to rebuild her form after one miss. The miss is part of a 75% shooter. Your trades work the same way. One result, even three losses in a row, says almost nothing about whether your rules are any good.
+
+## One trade is not a verdict
+
+Call the share of trades that make money your **win rate**. A plan that wins about 65% of the time, or about 13 trades out of 20, still loses about 7 of those 20. Those losses do not line up politely at the end. They show up wherever they show up. A loss also does not make the next trade "due" to win. Each trade is its own event. The 65% describes the pile of trades, not Friday's trade.
+
+Here is one possible run of 20 trades, written as W for a win and L for a loss:
+
+W W L W L L L W W W L W W W W L W L W W
+
+Count them: 13 wins and 7 losses. Trades 5, 6, and 7 are three losses in a row, right in the middle of a plan that is working. If each win pays $100 and each loss costs $100, the whole run finishes at +$600 (13 \xD7 $100 minus 7 \xD7 $100). After trade 7, Maria is down $100 and feels like the plan is broken. It is not. She has only seen 7 of the 20.
+
+## What you are actually judging
+
+Suppose Maria sells a cash-secured put on Burgess Restaurant Group ($67) under written rules, and she has agreed that a win is about +$100 and a loss is about \u2212$100. Her job on the night of trade 6 is not to decide whether she is a good trader. Her job is to ask two smaller questions. Did this trade follow the card? Is 20 trades finished yet? If the answer to the second question is no, she does not change the rules, the size, or the strategy because of the last result.
+
+Sam does the expensive version. After those same three losses he throws out the put rules and buys a call on Rocket Robotics ($182) because he wants a win tonight. He has just mixed two plans into one pile. When he looks back, he cannot tell whether the put rules work, because he stopped taking them. In plain words: you judge a plan after a run of trades, and you judge a single trade only on whether you followed the card.
+
+## Before the next order
+
+- Write the win rate you expect, as a count out of 20, before you start. "About 13 of 20" is a plan. "This one will work" is a wish.
+- After a loss, write one line: "This is trade __ of 20. I am not changing the rules yet."
+- Do not add a new indicator, a new strategy, or a bigger size because of the last one, two, or three results.`,
+      key_takeaways: [
+        "A 65% plan still loses about 7 trades out of 20, and those losses can bunch up.",
+        "Three losses in a row can sit inside a run that still finishes ahead.",
+        "A loss does not make the next win due. Each trade stands on its own.",
+        "Change the rules only after a full run, and only if you actually followed them."
+      ],
+      quiz: [
+        q("Your rules win about 65% of the time. You lose the first three trades. What does that tell you?", [
+          "The rules are broken and should be replaced tonight",
+          "Very little by itself; a streak like this shows up in a normal run of 20",
+          "You should double the size to win the money back",
+          "The next trade is now very likely to win"
+        ], 1, 'Thirteen wins and seven losses in some order is what 65% looks like. Three losses in a row is one of those orders. The next trade is not "due."'),
+        q("Maria is on trade 7 of a 20-trade run and she is down $100. What is the useful question?", [
+          "Am I a bad trader?",
+          "Did this trade follow the card, and is the run of 20 finished?",
+          "Which new strategy will win tomorrow?",
+          "How do I get the $100 back on the next click?"
+        ], 1, "Skill shows up across the run. Midway through, the only clean question is whether you followed the rules you already wrote."),
+        q("Sam drops his put rules after three losses and buys a call so he can feel a win. What did he break?", [
+          "Nothing, because a new idea is always more information",
+          "He mixed two plans, so he can no longer tell whether the put rules work",
+          "He waited too long to change a broken system",
+          "He should have changed the rules after the first loss, not the third"
+        ], 1, "A plan can only be judged on the trades that actually followed it. Switching mid-run throws the evidence away.")
+      ]
+    },
+    "tm-be-the-casino": {
+      body: `A casino deals every hand of blackjack. It does not look at the last hand, get a feeling, and skip the next one. The casino's edge is small. It gets paid because it takes the bet every time the rules say the bet is there. You are trying to be the casino, not the person who visits for one lucky night.
+
+## A small edge needs a lot of trades
+
+An **edge** is a setup where one outcome is somewhat more likely, or pays enough more, that the average trade makes money. It is not a promise about the next trade. Picture a simple card game Maria runs at a kitchen table. On each hand she risks $100. She wins $100 on 55 hands out of 100 and loses $100 on the other 45. Her average result is +$10 a hand (55 \xD7 $100 minus 45 \xD7 $100, divided by 100). Ten dollars is not exciting. Across 100 hands it is about +$1,000. That is the business.
+
+Now put the same math on a real setup. Maria's written plan on Lumend Brands ($42) wins about $80 or loses about $60, and it wins 50% of the time, or 1 in 2. Average per trade: $10 (half of $80 minus half of $60). Over 40 trades that follow the card, the average points at about +$400. Any one of those 40 can lose. The +$400 is a property of the pile.
+
+## Skipping trades throws the edge away
+
+Sam likes the same plan, but he skips the trades that "feel ugly" and takes the ones that feel easy. He thinks he is being careful. He is shrinking the pile. If the edge only shows up across 40 card-perfect trades, and Sam takes 15 of them, he does not have a softer version of the edge. He has a different, untested habit: trading his mood. The hands he skipped might have been the winners. He will never know, because a skipped trade is not in the record as a followed rule. It is a hole.
+
+The market will keep offering setups after one loss. That stream of chances is the whole game. One missed trade costs nothing. One chased trade, or one skipped winner, changes the average you thought you had. In plain words: rigid rules, loose expectations. The card stays fixed. You stay open about what this single trade will do.
+
+## Before the next order
+
+- Write the edge in one line: how often it wins, what a win pays, and what a loss costs.
+- Take the setup when every line on the card is true. Skip it when any line is missing. Do not skip it because the last one hurt.
+- Once a week, write down valid setups you did not take, and why. That list shows whether you are running the plan or editing it.`,
+      key_takeaways: [
+        "An edge is a small average advantage. It shows up across many trades, not on the next one.",
+        "The casino keeps its edge by taking every bet the rules allow.",
+        "Skipping valid setups because of a feeling replaces the plan with your mood.",
+        "A missed trade costs nothing. A plan you do not follow cannot be judged."
+      ],
+      quiz: [
+        q("Maria risks $100 a hand, wins 55 of 100 hands, and loses 45. About how much does the average hand make?", [
+          "$100, because she wins more than she loses",
+          "$10",
+          "$0, because wins and losses are close",
+          "$1,000 on every hand"
+        ], 1, "Fifty-five wins and forty-five losses, at $100 each, net $1,000 over 100 hands. That is $10 a hand. The edge is real and small."),
+        q("Sam skips trades that feel ugly and takes trades that feel easy. What has he done to his edge?", [
+          "He kept the same edge and lowered the stress",
+          "He replaced a tested rule with a mood, so the old average no longer applies",
+          "He made the edge larger by avoiding bad luck",
+          "He proved the plan, just on fewer trades"
+        ], 1, "The average only belongs to trades that followed the card. A filtered-by-feeling subset is a new, untested method."),
+        q("Which line matches the job?", [
+          "Know what this trade will do, then click",
+          "Keep the rules fixed, and stay open about this one result",
+          "Skip any trade that reminds you of a loss",
+          "Take only the setups you can brag about"
+        ], 1, "The rules decide whether the trade is allowed. The result of this one trade stays unknown until it is over.")
+      ]
+    },
+    "tm-price-of-finding-out": {
+      body: `Science-fair supplies cost money whether the experiment works or not. The baking soda and the poster board are the price of finding out. A trade has the same shape. You pay a defined loss for the chance to see if the setup was there. If you are not willing to pay that price, you do not run the experiment.
+
+## Naming the loss is not the same as accepting it
+
+Maria wants a bull call spread on PowerSun Energy ($95). The spread can lose $180 if it expires worthless. She types the number on the card. That is necessary, and it is not enough. **Accepting the risk** means she can picture the $180 gone and still want the trade at that size. If the sentence "I am paying $180 to find out" makes her stomach drop, the trade is too big, or it is the wrong trade. She does not talk herself into courage. She cuts the size until the sentence is true, or she skips it.
+
+A stop, or a spread with a built-in maximum loss, only caps the dollars. It does not cap the feeling. Sam once put the $180 max loss on the ticket, then watched the spread come all the way back to the price he paid. He closed it in a huff, "so the market would not get him," and then the idea worked without him. He had written the risk. He had not accepted it. He was still hoping the loss would not be allowed to happen.
+
+## The 20-loss test
+
+Before a run of trades, multiply one trade's maximum loss by 20. That product is not a prediction that you will lose 20 in a row. It is a nerve check. At $180 a trade, 20 losses is $3,600. On a $10,000 account that is more than a third of the money. If that number makes the plan feel impossible, $180 is too large, even if it is under a 2% rule of thumb. Drop to a spread that can lose $100. Twenty losses is then $2,000. If $2,000 is still too much, drop again. The formula gives a ceiling. Your ability to say "I accept this" can force you under the ceiling.
+
+In plain words: decide the dollars, say them out loud, and mean them before the order. If you cannot mean them, you are not ready for that click.
+
+## Before the next order
+
+- On the card, write: "The most I can lose is $____, and I accept it."
+- Run the 20-loss test on that dollar amount. If you would break the rules to avoid that total, shrink the trade.
+- If you notice yourself hoping this one "shouldn't" lose, you have not accepted it. Pass, or make it smaller.`,
+      key_takeaways: [
+        "The loss you define in advance is the cost of running the trade, like supplies for an experiment.",
+        "A stop or a defined-risk spread caps the dollars. It does not mean you have accepted them.",
+        "If you cannot calmly say the dollar loss, the size is too big.",
+        "Multiply one loss by 20. If that total scares you into breaking rules, trade smaller."
+      ],
+      quiz: [
+        q('Maria writes "$180 max loss" on the ticket but feels sick saying it out loud. What should she do?', [
+          "Take it anyway, because the number is written down",
+          "Shrink the trade until she can accept the dollars, or skip it",
+          "Delete the number so she can focus on the profit",
+          "Double the size so the winner will be worth the stress"
+        ], 1, "Writing the risk is step one. Accepting it is being at peace with that loss before you enter. If you are not, the size is wrong."),
+        q(`Sam's spread returns to his entry price and he closes it angry so "the market does not get him." What is true?`, [
+          "His stop meant he had already accepted the risk",
+          "He had capped the dollars and still refused the loss",
+          "Closing early always improves a defined-risk spread",
+          "Anger is a signal that the original plan was too small"
+        ], 1, "A maximum loss on the ticket limits money. It does not do the emotional job. He acted to avoid a loss he had never agreed to feel."),
+        q("One trade can lose $180. What is the 20-loss test for?", [
+          "Proof that 20 losses in a row is about to happen",
+          "A check that you can live with 20 \xD7 that loss without abandoning the rules",
+          "A way to pick the strategy with the highest win rate",
+          "Permission to risk more than 2% because the test is hypothetical"
+        ], 1, "The product is a nerve check, not a forecast. If the total would make you break the plan, the per-trade size is too high.")
+      ]
+    },
+    "tm-four-fears": {
+      body: `Most bad clicks are not a mystery. They come from one of four fears: being wrong, losing money, missing out, or leaving money on the table. If you can name which one is in the room, you can follow the card instead of the fear. If you cannot name it, the fear decides, and you usually see the right move only after the trade is over.
+
+## The four, in ordinary life and on a ticket
+
+**Being wrong.** At a spelling bee, the painful part is saying the word and hearing that you missed it. In the account, this fear makes Sam ask a friend whether the Burgess Restaurant Group ($67) put "looks dumb" and then skip a card that was already complete. He would rather have no trade than a trade that might prove him wrong.
+
+**Losing money.** This is the lost-allowance fear. It makes Maria drag a stop lower on Rocket Robotics ($182) so she does not have to book \u2212$160. The loss is still there. She has only agreed to let it grow.
+
+**Missing out.** The ice-cream truck is already up the street. This fear makes Sam pay $2.40 for a call he meant to buy at $1.70, because PowerSun Energy ($95) moved without him. He did not miss a paycheck. He missed one truck. The next one comes.
+
+**Leaving money on the table.** Sam sold a bike for a fair price and then watched the buyer flip it for more. This fear makes Maria cancel a profit order that was supposed to close her spread at +$140, because the spread is at +$90 and "it might pay $300." She had a plan to get paid. The fear talks her into holding for a story.
+
+## Fear shrinks what you can see
+
+While the fear is active, the card goes quiet and the one scary outcome gets loud. After the trade closes, the other facts walk back in: the rule you meant to follow, the size you meant to keep, the exit you already wrote. That late clarity is normal. It is also useless unless you write the fear's name while the trade is still open, when you can still obey the card.
+
+The market is not doing these four things to you. They are four habits of attention. A trade can lose because the idea was wrong, and that is an ordinary cost. A trade can lose because you were protecting your ego, your last dollar, your fear of sitting out, or your fear of looking unlucky. Those are different problems, and the journal should say which one showed up. In plain words: name the fear first, then do what the card already said.
+
+## Before the next order
+
+- On any urge to skip, chase, widen a stop, or cancel a target, write one of the four names before you click.
+- If the name is "missing out," the default action is to let it go.
+- If the name is "being wrong" or "losing money," the default action is the exit you wrote when you were calm.`,
+      key_takeaways: [
+        "Four fears drive most rule breaks: being wrong, losing, missing out, and leaving money behind.",
+        "Each fear has a typical click: skipping, holding, chasing, or canceling the profit plan.",
+        "You often see the right move clearly only after the trade is over.",
+        "Name the fear in the journal, then follow the card you wrote beforehand."
+      ],
+      quiz: [
+        q('Maria cancels her +$140 profit order because the spread "might pay $300." Which fear is that?', [
+          "Being wrong",
+          "Leaving money on the table",
+          "Losing money",
+          "Missing the entry"
+        ], 1, "The profit plan was already set. Canceling it to squeeze a bigger win is the fear of leaving money behind."),
+        q("Sam pays up from $1.70 to $2.40 so he will not miss a move that already left. Which fear is that?", [
+          "Missing out",
+          "Being wrong about earnings",
+          "Leaving money on the table",
+          "Losing the spread he already owns"
+        ], 0, "The truck already left. Paying a worse price so you are not the one who sat out is the missing-out fear."),
+        q("Why write the fear's name while the trade is open?", [
+          "So you can build a new indicator around it",
+          "So you can follow the card now, instead of noticing the right move only after you disobeyed it",
+          "Because naming a fear locks in a profit",
+          "So the loss no longer counts"
+        ], 1, "Fear narrows attention during the trade. The name is a way back to the rule while there is still time to obey it.")
+      ]
+    },
+    "tm-bitten-kid": {
+      body: `A child who was bitten by one dog starts treating every dog as that dog. Friendly dogs, small dogs, dogs on a leash: the body answers with the old bite. The child is not measuring this dog. The child is replaying the last one. After a few trades, you will do this to a chart.
+
+## The same setup, two moods
+
+Maria's card for a pullback on Rocket Robotics ($182) is specific: the stock is above its recent floor, she is buying a call about 60 days out, delta near 0.60, and the debit is at most $2.00, which is $200 of risk. On Monday the card is true and she takes it. She loses. Tuesday and Wednesday, two more card-perfect trades lose. Thursday the same card is true again on Lumend Brands ($42). She stares at a fine setup and feels certain it will fail. Her confidence, if she wrote it down, would be about 3 out of 10.
+
+Rewind the week and give her three winners instead. Thursday's Lumend card is identical: same kind of pullback, same days, same delta, same debit. Now she feels 9 out of 10 and wants two contracts. Nothing on Thursday's chart changed between those two stories. Her last three results changed. That link, from an old feeling to a new lookalike, is the whole trap. The emotion is real. The belief "this one is the last three" is not a fact about Lumend.
+
+## Lookalikes are not the same trade
+
+Last month a Burgess Restaurant Group ($67) pullback worked. This month the picture rhymes: a dip, a hold, a bounce. The people trading it are different. The news is different. The implied volatility is different, so the option she is buying is a different price for a different expectation. Treating it as "the same trade as last month" is how the bitten-kid habit sneaks back in through a winner. A winner can bite too. It teaches you that the next lookalike is safe, and you size up.
+
+So Thursday's job is dull on purpose. Cover the last three results with a piece of paper, in your head or for real. Read only today's card. If every line is true, take the planned size. If a line is missing, skip it. The feeling of danger and the feeling of safety are both news about you, not news about the stock. In plain words: rate the card, not the mood the recent trades left behind.
+
+## Before the next order
+
+- Write your last three results, then write "set aside" under them before you read the new card.
+- Ask: would I take this at the planned size if I could not remember those three?
+- If a win makes you want extra contracts, that urge is the same habit as the fear. Keep the size on the card.`,
+      key_takeaways: [
+        "After losses, a valid setup feels dangerous. After wins, the same setup feels safe.",
+        "The feeling is borrowed from recent trades. It is not a new fact about this one.",
+        "Two charts can look alike and still be different prices, different news, and different people.",
+        "Decide from the card after you have deliberately set the last results aside."
+      ],
+      quiz: [
+        q("After three losses, Maria scores a valid Lumend setup 3 out of 10. After three wins, the same kind of setup feels like a 9. What changed?", [
+          "Lumend's business",
+          "Her recent results, which she pasted onto the new trade",
+          "The delta rule on her card",
+          "The number of days in the option, which doubled"
+        ], 1, "The card was the same kind of trade. The mood came from the streak she just lived through."),
+        q("Last month's Burgess pullback made money. This month's looks similar, but implied volatility is much higher. What is the careful conclusion?", [
+          "It is the same trade, so size up",
+          "It only looks related. The option price and the backdrop are new",
+          "A winner last month makes this month safer",
+          "She should skip every pullback from now on"
+        ], 1, "A familiar picture is not a repeat of the old trade. The price of the option already says the situation is different."),
+        q("What should she do with the last three results before she reads a new card?", [
+          "Use them as the main reason to take or skip",
+          "Write them down and then set them aside",
+          "Delete them so the journal stays positive",
+          "Average them into a new win rate and trade double"
+        ], 1, "You may note the streak so you know the mood is colored. You do not let the streak grade today's card.")
+      ]
+    },
+    "tm-rules-written-down": {
+      body: `A recipe gives you the same cake on a tired Thursday that it gives you on a calm Sunday. Cooking by feel gives you whatever the kitchen felt like that hour. The market will not hand you a recipe. There is no forced bet size, no closing whistle, and no one who stops you from taking a tip. If your rules live only in your head, they will move every time a trade hurts or pays.
+
+## What a full rule set contains
+
+One strategy, written down, needs all of these or it is not a plan yet:
+
+- **Setup.** What must be true before the trade exists. For Maria, a bull call is allowed only when the stock is in an uptrend on the daily chart and price has pulled back to a level she marked the night before.
+- **Entry.** The order type and the price. She buys the spread with a limit at the middle of the bid and the ask, not a market order she clicks because she is in a hurry.
+- **Max loss.** The debit, in dollars, at or under her size rule.
+- **Profit-taking.** Where she gets paid. A standing order closes the spread at a profit she chose before entry.
+- **Size.** The contract count from the formula, not from confidence.
+- **Time limit.** For example, she is out when 21 days remain, even if the story still sounds good.
+- **Disqualifiers.** What makes it "not a trade." Earnings inside the hold, a debit that would risk more than the formula allows, or any line above that she cannot check off.
+
+She writes this for one setup only. A second setup gets its own page later. Mixing a cash-secured put and a long call on the same page is how Sam "follows his rules" while doing whatever he feels.
+
+## Firm process, unknown result
+
+The rules can be strict and the result can stay unknown. That is the point. Maria does not need a rule that says Lumend Brands ($42) will rise this week. She needs a rule that says which Lumend spreads are allowed, what they cost, and when they are closed. If one line is missing, there is no trade. A friend's tip does not fill in a missing line. A tip is a way to take a trade she does not have to own. If it works, she was clever. If it fails, it was the friend's idea. The written page removes that escape.
+
+Sign it and date it. When you want to change a rule, you do it on a new dated copy after a review, not in the middle of a losing afternoon. In plain words: the page is the strategy. Whatever is not on the page is not the plan.
+
+## Before the next order
+
+- Pick one setup and write the seven items above. Leave none of them as "I'll decide at the time."
+- Read the page before you open the order ticket. One missing check means you pass.
+- Change rules on a dated rewrite after a review, never in the heat of one trade.`,
+      key_takeaways: [
+        "The market will not supply structure. Your written rules are the structure.",
+        "A real plan names setup, entry, max loss, profit exit, size, time limit, and disqualifiers.",
+        "One missing item means there is no trade. A tip does not fill the blank.",
+        "The rules stay fixed while this trade's result stays unknown."
+      ],
+      quiz: [
+        q("Which set is a complete rule, not a wish?", [
+          '"Buy calls when the chart looks strong."',
+          "Setup, entry, max loss, profit exit, size, time limit, and what disqualifies the trade",
+          "A price target with no exit and no size",
+          "Whatever a friend texts, as long as you write it down after"
+        ], 1, 'All seven have to be decided before the click. A vague "looks strong" still leaves the real decisions for the emotional moment.'),
+        q("Maria's page is complete except she has not said what disqualifies a trade. A friend texts a Burgess idea. What is the rule?", [
+          "Take it, because the rest of the page is done",
+          "Pass. A missing line means it is not a trade, and a tip does not complete the page",
+          "Take a half-size version so the tip counts as research",
+          "Take it and add the disqualifier tonight"
+        ], 1, "The blank is part of the decision. Filling it after you want the trade is how feel-cooking replaces the recipe."),
+        q("When is the right time to change a written rule?", [
+          "The moment a trade goes against you",
+          "On a new dated copy, after a review, not during one trade",
+          "Whenever the win rate of the last three trades is under 50%",
+          "Never. The first page is permanent even if the setup was vague"
+        ], 1, "Rules can be improved. They are not improved in the afternoon they are hurting you. Date the new copy so you know which plan you were following.")
+      ]
+    },
+    "tm-if-then-cards": {
+      body: `A fire drill works because you walk the hallway before there is smoke. You do not invent the exit while the alarm is going off. Trading has five moments that reliably knock people off a good plan. You write the response to each one now, in the form "If this happens, then I do that." When the moment arrives, you follow the sentence you already trust.
+
+## Five moments, five sentences
+
+Write these in your own numbers, then keep them with the rule page.
+
+- **If a trade goes against me** and the invalidation price I wrote is touched, then I close it at the next check-in. I do not widen the pain so I can be right later.
+- **If I get a big win,** or three wins in a row, then the next trade uses the same size as the card. I do a five-minute review before any new order.
+- **If I miss a setup,** then I let it go. I do not pay a worse price to catch it. The next valid card is the next chance.
+- **If I am tired,** under six hours of sleep, or I feel rushed, then I manage trades I already have and I place no new order.
+- **If I am angry,** at the market or at myself, then I am done taking new risk for the rest of the day. I can journal. I cannot "win it back."
+
+Maria's against-me sentence uses a price, not a mood. On a bull call spread in Burgess Restaurant Group ($67), she writes: "If Burgess trades under $64, I close the spread." When $64 prints, the sentence is the decision. She does not open a second screen to hunt for a reason to wait. Sam's version says "If it goes against me, I'll see how I feel." That is not a plan. That is a promise to negotiate with himself at the worst minute.
+
+## Why the sentence has to exist first
+
+In the moment, your brain wants relief: less fear, less regret, a quicker win. A sentence written while you were calm is a competitor to that urge. It will feel too simple when you need it. Simple is the point. You are not trying to think brilliantly while angry. You are trying to do the thing you already chose.
+
+Read the five sentences out loud once before the session. If one of them has no "then," it is not finished. "If I miss a setup, then I get frustrated" describes a feeling. "If I miss a setup, then I take no new trade for thirty minutes" tells your hands what to do. In plain words: the drill is the plan for the minutes when you will not feel like planning.
+
+## Before the next order
+
+- Write all five if-then lines with your prices, your size, and your sleep rule.
+- Check that each line has a visible action, not only a feeling.
+- When one of the five moments shows up, do the "then" before you debate it.`,
+      key_takeaways: [
+        "Decide the hard moments before they happen: loss, big win, missed trade, fatigue, and anger.",
+        "A useful line has an if and a then. The then is an action, not a mood.",
+        `An invalidation price beats "I'll see how I feel."`,
+        "You follow the sentence because you will not be a good planner while the alarm is ringing."
+      ],
+      quiz: [
+        q("Which line is a finished if-then plan?", [
+          "If the trade goes against me, I will see how I feel.",
+          "If Burgess trades under $64, I close the spread at the next check-in.",
+          "If I miss a move, I get frustrated.",
+          "If I am angry, I trust my instincts."
+        ], 1, "The finished line names a fact you can see and an action you can take. Feelings are not instructions."),
+        q("Maria just had three wins. Her if-then card says the next trade stays at one contract. She wants two. What does she do?", [
+          "Take two, because confidence is information",
+          "Keep one contract and do the short review first",
+          "Take two only if the chart looks better than usual",
+          "Skip the review and decide after she opens the ticket"
+        ], 1, "The big-win sentence exists so a hot streak does not rewrite the size. The review happens before the urge gets a vote."),
+        q("Sam slept five hours and feels rushed before work. Which then-clause fits the fatigue rule?", [
+          "Trade smaller and faster so he is done early",
+          "Manage open trades only, and place no new order",
+          "Take one extra trade to make the short night worth it",
+          "Ignore sleep unless he is also angry"
+        ], 1, "Fatigue is one of the five moments. The action is to stop adding risk, not to speed up.")
+      ]
+    },
+    "tm-size-before-click": {
+      body: `A rucksack has a weight limit no matter how badly you want to carry one more thing. Position size works the same way. You do not start from "how many contracts feel right." You start from the dollars you are allowed to lose, then see how many contracts fit. If the answer is less than one, you pass. Wanting the trade is not a reason to overload the account.
+
+## Three steps
+
+Use a $10,000 account and a 2% ceiling. Two percent of $10,000 is $200. That $200 is the most this trade is allowed to lose. It is a ceiling, not a target.
+
+1. **Dollar risk** = account \xD7 1% or 2%. Here, $200.
+2. **Loss per contract** = the debit \xD7 100, or (spread width minus the credit) \xD7 100.
+3. **Contracts** = dollar risk \xF7 loss per contract, rounded down. Under 1 means pass.
+
+Walk three tickets.
+
+- A long call on Lumend Brands ($42) quoted at $2.60 costs $260. That is already over $200. Contracts = 200 \xF7 260, which is under 1. **Pass.** Do not buy "just one" because one sounds small. One is $260 of risk.
+- A $5-wide bull call spread at a $1.60 debit can lose $160. Contracts = 200 \xF7 160 = 1.25, which rounds down to **1**.
+- A $2-wide put credit spread sold for $0.60 can lose $1.40 per share, or $140. Contracts = 200 \xF7 140 = 1.42, which rounds down to **1**.
+
+## Credit spreads do not get a free pass on the math
+
+The credit spread risks $140 to make $60. Add those and the spread is a $200 package. It has to win $140 out of every $200 of outcomes just to break even, which is 70% (140 \xF7 200). A plan that wins 55% of the time loses money on this shape even if you "followed the formula." For a debit trade, also check that the profit you planned is large next to the debit. For a credit trade, check that a realistic win rate is higher than that breakeven rate. Size without that check is how a neat 2% rule still bleeds the account.
+
+Round down, never up. If the formula says 1.9, you trade 1. If it says 0.8, you trade 0. In plain words: the rucksack closes when it is full. You wait for a lighter trade.
+
+## Before the next order
+
+- Write the three numbers on the card: dollar risk, loss per contract, contracts.
+- If contracts round to 0, pass and say so in the journal. Passing is a followed rule.
+- On a credit spread, write the breakeven win rate next to the size. If your plan does not clear it, pass.`,
+      key_takeaways: [
+        "Size comes from a dollar ceiling divided by the loss on one contract, rounded down.",
+        "On a $10,000 account at 2%, a $2.60 call is a pass because $260 is already over $200.",
+        "A $1.60 debit on a $5 spread, and a $0.60 credit on a $2 spread, each allow 1 contract.",
+        "A credit spread must win often enough to cover the loss it risks, or the size math is beside the point."
+      ],
+      quiz: [
+        q("Account $10,000, risk ceiling 2%. A call costs $2.60. How many contracts?", [
+          "1, because you always round a fraction up to a real trade",
+          "0. Pass. $260 is already over the $200 ceiling",
+          "2, so the winner is meaningful",
+          "1, but only if you feel confident"
+        ], 1, "Loss per contract is $260. Two hundred divided by 260 is less than 1. Under 1 means pass."),
+        q("A $5-wide spread at a $1.60 debit. Same $200 ceiling. How many contracts?", [
+          "0",
+          "1",
+          "2",
+          "5, one per point of width"
+        ], 1, "The debit is $160 of risk. Two hundred divided by 160 is 1.25, and you round down to 1."),
+        q("A $2-wide credit spread sold for $0.60 risks $140 to make $60. What else must be true?", [
+          "Nothing. The 2% rule is the whole decision",
+          "A realistic win rate has to clear about 70%, or the shape loses money even at the right size",
+          "Credit spreads can ignore win rate because the credit is paid up front",
+          "You should widen it until the credit is larger than the width"
+        ], 1, "You can lose $140 or make $60. Breaking even takes wins often enough to cover that $140 out of every $200, which is 70%.")
+      ]
+    },
+    "tm-pre-trade-checklist": {
+      body: `A pilot runs the same preflight on flight 1 and on flight 1,000. The checklist is short because it has to be done every time, including the days that feel routine. Your version should fit in under three minutes. If it takes longer, you will skip it the afternoon you most need it.
+
+## First, are you fit to trade at all
+
+Before you look at a symbol, answer four things: hours of sleep, mood from 1 to 5, stress from 1 to 5, and whether you feel rushed. Under six hours of sleep, a mood of 2 or lower, or a rushed yes means you manage trades you already have and you open nothing new. This is not a punishment. Tired and rushed pilots do not "just take the easy leg." Maria slept five hours and still wants the Lumend Brands ($42) call she marked last night. The checklist sends her to manage-only. The call can qualify again tomorrow.
+
+## Then the card, in one pass
+
+If you are fit, read last night's card out loud. Every line has to be true.
+
+- It is the setup you wrote, not a new idea you found this morning.
+- It is the only new trade today, and no pause is active.
+- Size comes from the formula. Under one contract means pass.
+- You know the dollar loss and you accept it.
+- The invalidation price, the time limit, and the profit order are already written.
+- You are not chasing, proving a point, or trying to earn back yesterday.
+
+Then five glances at the chain, and only five: **delta**, **days to expiration**, **IV percentile**, the **expected move**, and **size**. You are not collecting a new theory. You are checking that this contract is the contract the card described. A 60-delta call with 70 days left is a different instrument from a 20-delta call with 8 days left, even on the same stock.
+
+## Place it like you rehearsed
+
+Limit order, near the middle of the bid and the ask. Then read the ticket once as if you were checking someone else's work: buy or sell, open or close, the strikes, the quantity, the limit. Sam's last mistake was a sell instead of a buy on Burgess Restaurant Group ($67), which turned a planned debit into a short he did not want. The reread would have caught it. In plain words: the checklist is the same on the boring days so that it is still there on the loud ones.
+
+## Before the next order
+
+- Time yourself. If the pass takes more than three minutes, shorten it. Do not add a sixth glance.
+- Fail the readiness check and you are done opening risk for the session.
+- Read the ticket out loud before you transmit it.`,
+      key_takeaways: [
+        "The readiness check comes first: sleep, mood, stress, and whether you are rushed.",
+        "Fail that check and you manage open trades only.",
+        "The contract check is five glances: delta, days, IV percentile, expected move, and size.",
+        "Read the order ticket once before you send it: side, open or close, strikes, quantity, limit."
+      ],
+      quiz: [
+        q("Maria slept five hours, feels rushed, and has a valid card from last night. What does the checklist say?", [
+          "Take it, because the card was written when she was rested",
+          "Manage open trades only. Do not open the new one",
+          "Take it at half size so the fatigue is hedged",
+          "Take it only if the first fifteen minutes are quiet"
+        ], 1, "Readiness is a gate in front of the card. A good idea from last night does not override a bad state this morning."),
+        q("Which set is the five-glance contract check?", [
+          "News, social media, a friend's opinion, your last three trades, and the P&L",
+          "Delta, days to expiration, IV percentile, expected move, and size",
+          "Only the premium, checked five times",
+          "Five different indicators added after a loss"
+        ], 1, "The glances confirm that this contract matches the card. They are not a fresh research project."),
+        q("Why read the ticket out loud before sending it?", [
+          "To work up conviction",
+          "To catch a wrong side, a wrong strike, or a wrong quantity while you can still fix it",
+          "Because a spoken order gets a better fill",
+          "To replace the written card"
+        ], 1, "The expensive errors are mechanical: buy versus sell, open versus close, strikes, and count. A slow reread is how you see them.")
+      ]
+    },
+    "tm-hide-scoreboard": {
+      body: `A pilot in cloud flies by the instruments, not by how the ground feels through the window. Once a trade is open, the dollar profit and loss is the window. It flickers, and it pulls your hands. The instruments are the prices and the times you wrote before you entered. You look at those on a schedule. You do not stare at the dollars between check-ins.
+
+## Dollars make you grab winners and nurse losers
+
+Maria is in a bull call spread on PowerSun Energy ($95). She risked $200. Her plan says: close it if PowerSun trades under $90, take the profit if the spread reaches +$160, and otherwise leave it alone until the evening check-in. At lunch the spread is up $70. If she stares at "+$70," her hands want to close it and feel successful. That $70 is 0.35 of the amount she risked. Call the amount you risked **1R**. She is at about +0.35R, and the plan did not say to exit at +0.35R. The plan said +$160, which is +0.8R, or the $90 invalidation, whichever comes first.
+
+Sam has the mirror image. His spread is down $90, or \u22120.45R, and the invalidation price has not been hit. The red number makes him want to "give it a little room," which means moving $90 so he does not have to look at it. The instrument still says hold to the price he wrote. The window says panic. He flies the window.
+
+## Check-ins are the only time you act
+
+Pick the times when the market is open and you are actually free. For a swing trade, that might be once in the morning and once after work, not every ten minutes. Between those times the trade is allowed to be uncomfortable. At the check-in you ask three questions only. Did the invalidation price print? Did the profit price print? Did a time limit arrive, such as 21 days left? If all three are no, you do nothing, including "just a small reduce" and "just a small add."
+
+Hiding the dollar number is a training wheel, not a magic trick. If your platform will show points or R instead of dollars, use that while you learn. If it will not, write the two prices on a card and look at the card first, the P&L second. In plain words: the scoreboard is for the review tonight. The prices are for the decision now.
+
+## Before the next order
+
+- Write the invalidation price, the profit price, and the next check-in time on the card before you enter.
+- Between check-ins, do not open the position to "see how it's doing."
+- At the check-in, act only if one of the three instruments fired. Otherwise close the window.`,
+      key_takeaways: [
+        "While a trade is open, prices and check-in times are the instruments. The dollar P&L is a distraction.",
+        "Measure an open trade in R, the amount you risked, so a small green number does not look like a finished win.",
+        "A check-in has three questions: invalidation, profit target, and time limit.",
+        "If none of the three has fired, you do not adjust the trade."
+      ],
+      quiz: [
+        q("Maria risked $200. The spread is up $70. Her written profit exit is +$160, and the invalidation price has not printed. What does she do at lunch if lunch is not a check-in?", [
+          "Close it. A gain should be grabbed",
+          "Leave it. +$70 was not the exit she wrote",
+          "Add a second spread because it is working",
+          "Move the profit target further out"
+        ], 1, "Seventy dollars is a scoreboard number, about +0.35R. The plan exits at the profit price or the invalidation price, not at the first pleasant number."),
+        q("What are the only three reasons to touch an open trade at a check-in?", [
+          "Boredom, a headline, and a friend's text",
+          "The invalidation price, the profit price, or the time limit",
+          "A green number, a red number, or a flat number",
+          "Any move larger than $10"
+        ], 1, "Those three were chosen before entry. Everything else is the window, not the instrument."),
+        q("Sam is down $90 and wants to widen his exit so the red number can recover. The invalidation price has not hit. What is he doing?", [
+          "Flying the prices he wrote",
+          "Letting the dollar window rewrite the plan",
+          "Taking profits on schedule",
+          "Running the 20-trade sample correctly"
+        ], 1, "The loss is uncomfortable and still inside the plan. Moving the exit to soothe the P&L is the mistake the check-in is there to prevent.")
+      ]
+    },
+    "tm-nightly-review": {
+      body: `A coach does not start film night with the scoreboard. The coach starts with the decisions: who was in position, who freelanced, who did the thing they practiced. The score matters, and it lies about the decision. A lucky win makes a sloppy choice look smart. A planned loss makes a clean choice look stupid. You grade the process first, then you look at the dollars.
+
+## Grade the trade before you see the result
+
+Give the trade a letter for the rules, and do it before you uncover the P&L.
+
+- **A.** Every line followed: setup, size, accepted loss, planned exit. Nothing extra.
+- **B.** One small miss that you caught and wrote down, and you did not add a second mistake to hide it.
+- **C.** You broke a rule and stayed in anyway: chased, moved an exit, or skipped the checklist.
+- **F.** You broke a rule in a way that could have been large: wrong size, added to a loser, or traded while angry or exhausted.
+
+Maria followed her Burgess Restaurant Group ($67) card exactly and the spread expired worthless for \u2212$160. That is an **A**. The loss is the cost she already accepted. It does not become a bad decision because it lost. Sam chased a PowerSun Energy ($95) call, ignored his size rule, and made +$220. That is a **D** or an **F**, not a success. The profit is real money and a terrible teacher. If he files it under "what works," he will chase again.
+
+## Then separate what was yours
+
+After the letter, split the notes into two short columns. **Mine:** the click, the size, the exit I moved or did not move, the fear I felt. **Not mine:** the downgrade, the gap, the fill I could not improve past the spread. Blame-the-market belongs in "not mine," and it should be a short column. "I held because I was angry" belongs in "mine," and it should be specific. Also name which of the four fears showed up, even on an A. An A with "missing out" whispering is useful information for tomorrow's if-then line.
+
+Do this the same day, in a few minutes, while you remember the feeling. A weekly look then asks a different question: what share of trades were A or B, and did a C or an F show up more than once? You are scoring adherence, not trying to feel good about the P&L. In plain words: a losing A is a good trade. A winning rule-break is a bad one.
+
+## Before the next order
+
+- Cover the P&L. Write the letter. Then uncover the dollars.
+- Add one line for what was yours and one line for what was not.
+- If the letter is C or F, the next session starts by rereading that note, not by looking for a bigger trade.`,
+      key_takeaways: [
+        "Grade the rules before you look at the profit or loss.",
+        "A loss that followed the card is an A. A win that broke the card is not a success.",
+        "Split causes into what you controlled and what you did not.",
+        "The weekly question is how many trades were clean, not how much money you made."
+      ],
+      quiz: [
+        q("Maria follows her card and loses $160. What grade is the trade?", [
+          "F, because it lost money",
+          "A, because the process matched the card",
+          "C, because any loss means a rule was soft",
+          "No grade until she wins one back"
+        ], 1, "The letter is about the rules. The dollars are the result she already agreed to risk. A planned loss is still an A."),
+        q("Sam breaks his size rule, chases, and makes $220. How should the review treat it?", [
+          "As proof the chase was smart",
+          "As a failed process that happened to pay",
+          "As an A, because profit is the point of the grade",
+          "As ungradable, because the result and the process disagree"
+        ], 1, "Outcome makes bad decisions look brilliant. The grade stays on the broken rule so he does not practice the chase."),
+        q("Why cover the P&L until the letter is written?", [
+          "So the journal looks calmer",
+          "So the result cannot talk you into a kinder grade",
+          "Because dollars are never recorded",
+          "So you can skip the review on losing days"
+        ], 1, "People rate the same decision as smarter when it happens to pay. Hiding the result until the grade exists is how you stop doing that.")
+      ]
+    },
+    "tm-samples-of-20": {
+      body: `A scientist does not stop an experiment after one result and declare the idea true or dead. She decides the sample size first, runs every trial the same way, and reads the data at the end. Twenty trades is that sample for your first real test of yourself. Twenty is large enough to prove you can follow a card. It is not large enough to prove the edge will make you rich. Do not confuse those two jobs.
+
+## Freeze the plan before trade 1
+
+Pick one setup and write it so a stranger could trade it. Maria picks bull put credit spreads on liquid names she already follows, about 30 to 45 days out, short strike near 0.25 delta, and only when her nightly card says the level is there. Then she freezes four things for all 20:
+
+- **Size.** The same max loss every time. She uses $140, which is one contract of a $2-wide spread sold for about $0.60. She does not "press" after a win.
+- **The 20-loss check.** Twenty times $140 is $2,800. She looks at $2,800 before trade 1. If that number would make her abandon the rules, she is not allowed to start at $140. She drops the risk until the product is one she can carry.
+- **Exits.** A standing order takes the profit at half the credit. She is out by 21 days left. She is also out at the next check-in if price breaks the level she wrote.
+- **What gets logged.** The card, the letter grade, the fear if one showed up, and whether she wanted to skip or fiddle.
+
+She takes every setup that qualifies, and at most one new trade a day. If two qualify, she takes the one that qualified first. She does not pick the prettier chart.
+
+## Read it at trade 20, not at trade 3
+
+During the 20, the only thing she is allowed to change is nothing. Thoughts that argue with the rules get written in the journal and left there. A losing week is not a meeting to invent a new setup. At trade 20 she looks in this order: how many trades were an A or a B, then win rate, average win, average loss, and whether the average trade made money. If she broke a rule in a serious way, that sample does not count as clean. She starts the count over. A dirty sample cannot teach her whether the setup works, because the setup was not what she traded.
+
+Sam quits at trade 4 because he is down $280. He has a mood and four stories. He does not have a sample. In plain words: you are grading your ability to run one unchanged experiment. The money result is the second page of the lab report.
+
+## Before the next order
+
+- Write the one setup, the fixed dollar risk, the exits, and the $2,800-style nerve check before trade 1.
+- Do not change a rule inside the 20. Write the argument down instead.
+- Judge rules first when you reach 20. A broken rule restarts the sample.`,
+      key_takeaways: [
+        "Twenty trades test whether you can follow one frozen plan. They do not prove an edge by themselves.",
+        "Size, exits, and the logging rules are fixed before trade 1.",
+        "You do not interpret the experiment at trade 3 or trade 4.",
+        "A serious rule break restarts the count. A dirty sample is not evidence."
+      ],
+      quiz: [
+        q("What is a 20-trade sample mainly able to prove?", [
+          "That the setup will be profitable for years",
+          "That you can follow one unchanged plan long enough to read it",
+          "That the next trade is due to win",
+          "That you should add a second strategy halfway through"
+        ], 1, "Twenty is a discipline sample. It is too small to crown an edge, and it is large enough to expose whether you actually traded the card."),
+        q("Maria is down $280 after four trades of a planned twenty. What does the sample rule say?", [
+          "Stop and replace the setup",
+          "Keep the frozen rules through trade 20, unless she broke them",
+          "Double the size so the recovery fits in the remaining sixteen",
+          "Grade the edge now, because four is a trend"
+        ], 1, "Four trades is the middle of the experiment, not the result. She writes down the discomfort and continues the plan she froze."),
+        q("She moves her exit on trade 9 to avoid a loss. What happens to this sample?", [
+          "It still counts, if trade 20 is profitable",
+          "It is no longer a clean test of the setup, and the count starts over",
+          "It counts double, because she showed flexibility",
+          "Nothing, because only the last trade is graded"
+        ], 1, "The sample is evidence only if the trades were the plan. A moved exit means the data no longer describes that plan.")
+      ]
+    },
+    "tm-dont-chase-dont-feed": {
+      body: `The ice-cream truck pulls away and a child runs after it. Another truck comes tomorrow. The one that left is gone, and sprinting into the street is not how you get ice cream. The other mistake looks like determination: you are in a hole, so you dig, because stopping would mean admitting the hole is real. In a trade, running after the truck is chasing. Digging is adding to a loser, or rolling it, so you do not have to book the loss.
+
+## A missed trade costs nothing
+
+Maria's card said she could buy a Lumend Brands ($42) call at a $1.40 debit, $140 of risk, only if she could get it near the middle of the market. She was away from the screen and the mid is now $2.10. The call did not "become a better idea." It became a more expensive experiment. Her max loss went from $140 to $210, and the stock has to travel further before she is even back to even. The money she did not make on the $1.40 call is not a bill. It is a story about a truck she missed. Paying $2.10 to silence the story is a new, worse trade.
+
+Write the missed one in a skipped-setup line: what it was, and that you let it go. That line is a win for the plan. Then wait for the next card that is true at the price the card allows.
+
+## Feeding a loser hides the loss and adds a new one
+
+Sam sold a $2-wide put spread on Burgess Restaurant Group ($67) for $0.60. The most he can lose is $140. The spread is now down $80. The level he said would prove him wrong has not quite broken, and he does not want \u2212$80 in the journal tonight. So he rolls the spread out a month and adds a contract "so the credit covers it." He has not erased the $80. He has opened a second bet, with its own max loss, in order to avoid feeling the first one. If Burgess keeps falling, he can now lose on both.
+
+The same habit shows up as "I'll just add a cheaper call underneath." Adding to a loser feels like action. It is how a planned $140 problem becomes a $400 problem. The exit you wrote is the tool. Use it. In plain words: let the missed trade go, and do not pay extra to avoid admitting a loss you already accepted.
+
+## Before the next order
+
+- If the price is worse than the card allows, mark it skipped. Do not chase.
+- Do not add contracts to a losing position. Do not roll for the purpose of postponing the journal entry.
+- The only adjustments allowed are the ones your if-then line already named.`,
+      key_takeaways: [
+        "A missed entry costs nothing. Chasing it means paying a worse price for a different trade.",
+        "Adding to a loser, or rolling it just to avoid the booking, feeds the loss.",
+        "The skipped-setup note is part of following the plan.",
+        "The exit you wrote is how a small planned loss stays small."
+      ],
+      quiz: [
+        q("Maria's card allowed a $1.40 call. The market is now $2.10. What is the cost of letting it go?", [
+          "$70 of real loss she must earn back",
+          "Nothing. The $1.40 trade is simply gone",
+          "$210, because she owes the new debit",
+          "Her win rate, which drops for every skip"
+        ], 1, "You cannot lose money on a trade you did not take. Paying $2.10 is a new trade with $210 of risk and a worse breakeven."),
+        q("Sam is down $80 on a spread that can lose $140. He rolls it and adds a contract so tonight's journal does not show the loss. What did he do?", [
+          "He reduced risk",
+          "He kept the first loss and added a second bet to avoid feeling it",
+          "He followed the profit plan",
+          "He completed the 20-trade sample"
+        ], 1, "The $80 does not vanish because the position has a new expiration. He postponed the feeling and increased what he can lose."),
+        q("Which action belongs on a missed setup?", [
+          "Pay up so the day is not wasted",
+          "Write a skipped-setup line and wait for the next valid card",
+          "Take a different strategy immediately so you still trade",
+          "Double the next trade to replace the one you missed"
+        ], 1, "The skip is a followed rule when the price no longer matches the card. The next chance is the next card, not a repair job.")
+      ]
+    },
+    "tm-hot-streak-trap": {
+      body: `After a week with no speeding ticket, the car feels safer and the foot gets heavier. The road did not change. The lack of a recent consequence changed the driver. Three winning trades do the same thing. The plan starts to feel optional, and the size starts to feel small. Wins are not a quieter kind of risk. They are a common way accounts give back a good month in one afternoon.
+
+## The streak pays you to get careless
+
+Maria risks $140 a trade. She wins three in a row, +$80 each, so she is up $240. Nothing in those wins changed the odds of the next card. If the plan wins about 65% of the time, the fourth trade is still a trade that can lose, at the same rate as the first. The hot feeling is the bitten-kid habit in a good mood.
+
+Sam takes the feeling as information. He trades two contracts on trade 4. The planned loss of $140 becomes $280. He loses. The three wins made $240. The doubled loss took $280. He is down $40 on a stretch that, at one contract, would have been up $100 (three wins at $80 minus one loss at $140). The streak did not fail. The size change did. He turned a normal loss into the trade that ate the streak.
+
+## Same size is the rule, and a short review is the pause
+
+After three wins in a row, or after any single win that is about twice the amount you risked, the next trade is the same size or smaller. Not larger. Before that next order, take five quiet minutes and read the card as if the last three had been losses. If you still want the trade at the old size, take it. If you only want it at a victory size, you are spending the streak, not following the plan.
+
+Do not raise size because "the edge is hot." A real change in size belongs on a new dated rule page, after a finished sample, not on the afternoon you feel brilliant. In plain words: the foot stays where the limit is, especially when the last few miles were easy.
+
+## Before the next order
+
+- After three wins, write "same size" on the next card before you open the ticket.
+- If you feel the urge to double, that urge is the check. Do the five-minute reread.
+- Never increase size inside a 20-trade sample.`,
+      key_takeaways: [
+        "A winning streak changes your mood, not the odds of the next trade.",
+        "Doubling size after wins can hand the whole streak back on one ordinary loss.",
+        "After three wins, or one oversized win, the next trade stays at the card's size.",
+        "A bigger size is a rule change. It waits for a review, not for a hot afternoon."
+      ],
+      quiz: [
+        q("Three wins at +$80 put Maria up $240. She risks $140. What is true of the next trade?", [
+          "It is more likely to win because she is hot",
+          "It can still lose at the usual rate, and the size stays $140",
+          "She should risk $280 so the account can grow into the streak",
+          "She should skip it, because streaks always reverse"
+        ], 1, "The streak is a description of the last three tickets. It is not a new probability. The card's size is still the size."),
+        q("Sam doubles to a $280 risk and loses. Compared with staying at $140, what did the double cost him on this four-trade stretch?", [
+          "Nothing, because three wins still happened",
+          "The stretch goes from +$100 at normal size to \u2212$40",
+          "Exactly $80",
+          "It guaranteed the next four would recover it"
+        ], 1, "Three $80 wins minus a $140 loss is +$100. Three $80 wins minus a $280 loss is \u2212$40. The extra $140 of size is what flipped the stretch."),
+        q("When may she raise her contract size?", [
+          "On the next trade after three wins",
+          "On a new dated rule page after a finished sample and a review",
+          "Whenever the last trade was an A",
+          "As soon as the account is ahead on the week"
+        ], 1, "Size is part of the frozen plan. Changing it is allowed as a deliberate rewrite, not as a reward for feeling sharp.")
+      ]
+    },
+    "tm-tilt-and-pause": {
+      body: `Road rage does not get safer if you grip the wheel and keep going. You pull over. Trading has the same moment, and it has a name: tilt. Tilt is the state where the next click is about the last feeling, not about the card. The cure is not a better opinion. The cure is a pause you defined before you needed it.
+
+## Name the triggers while you are calm
+
+Write the switches that turn the session from "trading" into "recovering a feeling." Use these two until you know your own list better.
+
+- **Two losses in a row.** Not two ugly candles. Two closed trades that lost.
+- **A day that is down about 3% of the account.** On $10,000, that is \u2212$300. Two full $160 losses already qualify. So does one mistake that opened a hole this deep.
+
+Add your personal ones if you already know them: a night under six hours, an argument before you sit down, the urge to "get it back before the close." Maria's list includes "checking the P&L more than once between check-ins." That habit is an early switch, and she treats it as a reason to stand up, not as a reason to click.
+
+## What the pause allows
+
+When a switch flips, new risk stops. For the rest of the day, and then for a full next day, she places no new order. Forty-eight hours is the default length if she broke a rule or cannot say the if-then lines without heat. She may still manage a trade she already has, and only by the prices already written. She may journal. She may not shop for a new indicator, a new strategy, or a new ticker "so the loss teaches her something" tonight. That shopping is revenge studying. The loss already has a grade. A new tool will not refund it.
+
+Sam's version of a pause is promising to be calmer on the very next trade. That is not a pause. That is tilt with a speech. The point of the time box is that the urge expires before he is allowed to act on it. When he comes back, he rereads the rule page and the last grade before any new card. In plain words: pull over, for a length of time you chose in advance. Do not negotiate the length after the losses.
+
+## Before the next order
+
+- Write your two switches and the length of the pause on the rule page.
+- If a switch is on, the only orders allowed are exits you already planned.
+- No new method for 48 hours after a rule-break loss.`,
+      key_takeaways: [
+        "Tilt means the next click is about a feeling, usually from the last loss.",
+        "Prewrite the switches: two losses in a row, or about \u22123% on the day.",
+        "A pause stops new risk. It does not stop you from managing planned exits.",
+        "Do not add a new tool or strategy in the 48 hours after a painful loss."
+      ],
+      quiz: [
+        q("On a $10,000 account, which day should flip the pause switch?", [
+          "Any day that feels annoying",
+          "A day that is down about $300, or two losing trades in a row",
+          "Only a day that blows up the entire account",
+          "A day with one small planned loss and a calm note"
+        ], 1, "The switches are specific so you do not debate them while upset. Two losses, or about 3% down, is enough."),
+        q("During the pause, what is Maria still allowed to do?", [
+          "Open a smaller trade so she stays sharp",
+          "Close an open trade if its planned exit hits, and write in the journal",
+          "Test a new indicator on the same ticker",
+          "Roll the loser so the day does not end red"
+        ], 1, "The pause bans new risk and new methods. Planned exits and honest notes are the work that remains."),
+        q("Sam says he is fine and wants to trade again twenty minutes after two losses. What is that?", [
+          "A completed pause",
+          "Tilt with a speech. The time box is not over",
+          "Proof he has accepted the risk",
+          "The start of a clean 20-trade sample"
+        ], 1, "The length was chosen so the urge could fade. Ending it because he has announced that he is calm is the urge winning.")
+      ]
+    },
+    "tm-mistakes-without-shame": {
+      body: `A pianist who flubs a bar does not decide she is not a musician. She marks the bar, plays it slowly, and goes on with the piece. Shame does the opposite. Shame says the mistake is a verdict on you, so you hide it, rush a bigger win, or quit. The account cannot be trained by a verdict. It can be trained by a note: what you noticed, and what you will do next time.
+
+## Three stages, and you are in the first one
+
+There is a long path, and most of it is not available yet.
+
+- **Stage 1, the card.** You follow the written rules every time. You do not freelance. This is the stage that belongs to a new trader and to anyone inside a 20-trade sample. "I felt it" is not a reason to click.
+- **Stage 2, a little judgment.** After several clean samples, you may make small choices the rules already allow, such as passing a valid setup when your pause switch is on. You still may not invent a setup at the screen.
+- **Stage 3, a feel for it.** Only after the first two stages have been boring and repeatable. A good feel is a side effect of all those clean reps. It is not a starting method. Waiting until you "see it" is how people skip the work and call it intuition.
+
+Knowing a rule is not the same as following it. Plenty of people can explain the size formula and still double a contract after three wins. The explanation lives in words. The habit lives in the reps. That gap is normal. It is why the grade exists. You close the gap by doing the small thing you said, especially when nobody will applaud it.
+
+## The error log
+
+When something goes wrong, write two lines and stop.
+
+- **What I noticed.** "I sent a sell instead of a buy on Rocket Robotics ($182)." "I moved the Burgess exit because I was down $90 and angry." "I took a PowerSun call that was never on last night's page."
+- **What I'll do next time.** "Read the ticket out loud." "If I am angry, the pause is on." "If it is not on the page, it is not a trade."
+
+Keep the categories dull and short: early entry, late entry, held a loser, cut a winner, moved an exit, bad ticket. No speeches about your character. A repeated category is the next thing you practice. It is not a reason to redesign the whole strategy tonight.
+
+Self-trust is the record of those next-times actually happening. It is not the feeling you have after a green week. Maria trusts herself a little more on the day she marks a bad ticket, takes the planned loss, and does not hide it. That is one bar, played again, cleanly. In plain words: log the mistake without a verdict, and let the next rep be the apology.
+
+## Before the next order
+
+- Stay in stage 1 until a full sample is clean. Do not promote yourself after a good week.
+- After any error, write the two lines before you are allowed to look for the next trade.
+- Judge the log by whether the same category gets rarer, not by whether you feel proud.`,
+      key_takeaways: [
+        "A mistake is a note for the next rep, not a verdict on you.",
+        "Beginners stay on the written card. Judgment and intuition come after clean samples, not before.",
+        "Knowing a rule and following it are different skills. Reps build the second one.",
+        "The error log has two lines: what you noticed, and what you will do next time."
+      ],
+      quiz: [
+        q("Which stage is the right one during a first 20-trade sample?", [
+          "Intuition, so the sample feels natural",
+          "The card. Follow the written rules and do not freelance",
+          "Judgment, because a sample is the time to experiment",
+          "Whichever stage matches your confidence that day"
+        ], 1, "The sample is a test of stage 1. Adding feel or freelance choices makes the test about something else."),
+        q("Maria can explain the size formula and still doubles after three wins. What does that show?", [
+          "The formula is wrong",
+          "Knowing the rule and following it are different, and the reps are unfinished",
+          "She has reached the intuition stage",
+          "Confidence is a valid substitute for the formula"
+        ], 1, "The words are already in her head. The habit is not. The grade and the next rep are how the habit gets installed."),
+        q("She sends the wrong side on Rocket Robotics. What belongs in the log?", [
+          "A paragraph about why she is bad at trading",
+          '"Wrong side on the ticket. Next time I read the ticket out loud before I send it."',
+          "A new strategy, so this cannot happen again",
+          "Nothing, if she fixes the order before the close"
+        ], 1, "Two lines, specific and usable. Shame and a brand-new method both skip the rep that would have trained the hands.")
+      ]
+    }
+  };
+
   // src/content/mindset.js
   var MINDSET_PROGRAM = {
     id: "mindset",
@@ -13553,16 +14373,15 @@ Reading these two parts tells Maria what she is really buying before she clicks.
     blurb: psychology_track_default.program?.blurb || "The mental side of trading: probabilities, your own rules, and staying steady."
   };
   function page(lesson, tier2) {
-    const story = typeof lesson.story === "string" ? lesson.story.trim() : "";
+    const written = writtenLessons[lesson.id];
     const objective = typeof lesson.objective === "string" ? lesson.objective.trim() : "";
-    const body = story || objective;
     return {
       id: lesson.id,
       title: lesson.title,
       objective,
-      body,
-      key_takeaways: [],
-      quiz: [],
+      body: written?.body || "",
+      key_takeaways: written?.key_takeaways || [],
+      quiz: Array.isArray(written?.quiz) ? written.quiz : [],
       tier: tier2,
       program: "mindset"
     };
@@ -14695,8 +15514,8 @@ Reading these two parts tells Maria what she is really buying before she clicks.
         const label = presetSel.value ? STRATEGIES.find((p) => p.id === presetSel.value)?.name || "Custom strategy" : "Custom strategy";
         const fillLegs = legs.map((L) => {
           if (L.kind === "stock") return { ...L, entry: market.quote(sym).S };
-          const q = market.optQuote(sym, L.strike, L.expDay, L.kind);
-          return { ...L, entry: L.side > 0 ? q.ask : q.bid };
+          const q2 = market.optQuote(sym, L.strike, L.expDay, L.kind);
+          return { ...L, entry: L.side > 0 ? q2.ask : q2.bid };
         });
         const res = openPosition(sym, fillLegs, label);
         if (res.err) {
@@ -14941,11 +15760,11 @@ Reading these two parts tells Maria what she is really buying before she clicks.
             g.vega += L.side * L.qty * 100 * gk.vega;
             continue;
           }
-          const q = market.optQuote(sym, L.strike, L.expDay, L.kind);
-          g.delta += L.side * L.qty * 100 * q.delta;
-          g.gamma += L.side * L.qty * 100 * q.gamma;
-          g.theta += L.side * L.qty * 100 * q.theta;
-          g.vega += L.side * L.qty * 100 * q.vega;
+          const q2 = market.optQuote(sym, L.strike, L.expDay, L.kind);
+          g.delta += L.side * L.qty * 100 * q2.delta;
+          g.gamma += L.side * L.qty * 100 * q2.gamma;
+          g.theta += L.side * L.qty * 100 * q2.theta;
+          g.vega += L.side * L.qty * 100 * q2.vega;
         }
         greeksRow.appendChild(el("h3", {}, realCtx ? "Position Greeks (model)" : "Position Greeks (live)"));
         greeksRow.appendChild(el(
@@ -15461,11 +16280,11 @@ Reading these two parts tells Maria what she is really buying before she clicks.
       async quote(sym) {
         const symbol = sym.trim().toUpperCase();
         const data = await request("quotes", { symbols: symbol });
-        const q = rows(data?.quotes?.quote).find((q2) => q2?.symbol === symbol);
-        if (!q) throw new TradierError("symbol", `No Tradier quote found for ${symbol}.`);
-        const S2 = num(q.last), prevClose = num(q.prevclose);
+        const q2 = rows(data?.quotes?.quote).find((q3) => q3?.symbol === symbol);
+        if (!q2) throw new TradierError("symbol", `No Tradier quote found for ${symbol}.`);
+        const S2 = num(q2.last), prevClose = num(q2.prevclose);
         const chg = num(S2 - prevClose);
-        return { sym: symbol, S: S2, prevClose, chg, chgPct: prevClose > 0 ? num(chg / prevClose) : 0, name: q.description || symbol };
+        return { sym: symbol, S: S2, prevClose, chg, chgPct: prevClose > 0 ? num(chg / prevClose) : 0, name: q2.description || symbol };
       },
       /** @param {string} sym */
       async expirations(sym) {
@@ -15649,9 +16468,9 @@ Reading these two parts tells Maria what she is really buying before she clicks.
         const data = await request("schwab-market", { op: "quote", symbol });
         const entry = data?.[symbol];
         if (!entry || typeof entry !== "object") throw new SchwabError("symbol", `No Schwab quote found for ${symbol}.`);
-        const q = entry.quote || {}, ref = entry.reference || {};
-        const S2 = num2(q.lastPrice);
-        const prevClose = num2(q.closePrice);
+        const q2 = entry.quote || {}, ref = entry.reference || {};
+        const S2 = num2(q2.lastPrice);
+        const prevClose = num2(q2.closePrice);
         const chg = num2(S2 - prevClose);
         return { sym: symbol, S: S2, prevClose, chg, chgPct: prevClose > 0 ? num2(chg / prevClose) : 0, name: ref.description || symbol };
       },
@@ -16220,13 +17039,13 @@ Reading these two parts tells Maria what she is really buying before she clicks.
       hist = [];
       ivRankVal = null;
       try {
-        const [q, e, h] = await Promise.all([
+        const [q2, e, h] = await Promise.all([
           client.quote(sym),
           client.expirations(sym),
           client.history(sym, 60).catch(() => [])
         ]);
         if (gen !== loadGen) return;
-        quote = q;
+        quote = q2;
         exps = e || [];
         hist = h || [];
         expIdx = 0;
@@ -16361,8 +17180,8 @@ Reading these two parts tells Maria what she is really buying before she clicks.
         cost += L.side * L.qty * entry2;
         return { ...L, entry: entry2 };
       }
-      const q = market.optQuote(sym, L.strike, L.expDay, L.kind);
-      const entry = L.side > 0 ? q.ask : q.bid;
+      const q2 = market.optQuote(sym, L.strike, L.expDay, L.kind);
+      const entry = L.side > 0 ? q2.ask : q2.bid;
       cost += L.side * L.qty * 100 * entry;
       return { ...L, entry };
     });
@@ -16578,8 +17397,8 @@ Reading these two parts tells Maria what she is really buying before she clicks.
       function renderWatch() {
         watchBox.innerHTML = "";
         for (const t of market.list()) {
-          const q = market.quote(t.sym);
-          const up = q.chg >= 0;
+          const q2 = market.quote(t.sym);
+          const up = q2.chg >= 0;
           const locked = showFreemium() && !freeSym(t.sym);
           const cv = el("canvas", { style: "width:70px" });
           sparkRefs[t.sym] = cv;
@@ -16614,8 +17433,8 @@ Reading these two parts tells Maria what she is really buying before she clicks.
               el("div", { class: "small muted" }, (isFamilyBuild() ? t.emoji + " " : "") + t.sector)
             ),
             cv,
-            el("div", { class: "num", style: "text-align:right" }, F.usd(q.S)),
-            el("div", { class: "num " + (up ? "up" : "down"), style: "text-align:right" }, F.pctSigned(q.chgPct)),
+            el("div", { class: "num", style: "text-align:right" }, F.usd(q2.S)),
+            el("div", { class: "num " + (up ? "up" : "down"), style: "text-align:right" }, F.pctSigned(q2.chgPct)),
             el("div", { class: "num muted small", style: "text-align:right" }, F.pct(t.vol, 0))
           ));
         }
@@ -16657,11 +17476,11 @@ Reading these two parts tells Maria what she is really buying before she clicks.
       detailCard.appendChild(stockBtns);
       function drawPrice() {
         const t = market.tickers[sym];
-        const q = market.quote(sym);
-        detailTitle.textContent = `${isFamilyBuild() ? t.emoji + " " : ""}${t.sym} \u2014 ${F.usd(q.S)}`;
+        const q2 = market.quote(sym);
+        detailTitle.textContent = `${isFamilyBuild() ? t.emoji + " " : ""}${t.sym} \u2014 ${F.usd(q2.S)}`;
         detailStats.innerHTML = "";
-        const up = q.chg >= 0;
-        detailStats.appendChild(el("span", { class: up ? "up" : "down" }, `${up ? "\u25B2" : "\u25BC"} ${F.usdSigned(q.chg)} (${F.pctSigned(q.chgPct)}) today`));
+        const up = q2.chg >= 0;
+        detailStats.appendChild(el("span", { class: up ? "up" : "down" }, `${up ? "\u25B2" : "\u25BC"} ${F.usdSigned(q2.chg)} (${F.pctSigned(q2.chgPct)}) today`));
         detailStats.appendChild(el("span", {}, `IV ${F.pct(t.vol, 0)}`));
         if (t.nextEarnings) detailStats.appendChild(el("span", {}, `Earnings: Day ${t.nextEarnings} (${t.nextEarnings - market.day}d)`));
         detailStats.appendChild(el("span", { class: "muted" }, t.name));
@@ -16898,8 +17717,8 @@ Reading these two parts tells Maria what she is really buying before she clicks.
       }
       function legDesc(L, withExpiry) {
         if (L.kind === "stock") return `${sym} ${L.qty} shares @ ${F.usd(market.quote(sym).S)}`;
-        const q = market.optQuote(sym, L.strike, L.expDay, L.kind);
-        const px = L.side > 0 ? q.ask : q.bid;
+        const q2 = market.optQuote(sym, L.strike, L.expDay, L.kind);
+        const px = L.side > 0 ? q2.ask : q2.bid;
         return `${sym} ${F.usd(L.strike, 2)} ${L.kind.toUpperCase()}${withExpiry ? ` (Day ${L.expDay})` : ""} @ ${F.usd(px)}`;
       }
       function stageStock(n2) {
@@ -17079,8 +17898,8 @@ Reading these two parts tells Maria what she is really buying before she clicks.
       function placeOrder() {
         const legs = ticket.map((L) => {
           if (L.kind === "stock") return { ...L, entry: market.quote(sym).S };
-          const q = market.optQuote(sym, L.strike, L.expDay, L.kind);
-          return { ...L, entry: L.side > 0 ? q.ask : q.bid };
+          const q2 = market.optQuote(sym, L.strike, L.expDay, L.kind);
+          return { ...L, entry: L.side > 0 ? q2.ask : q2.bid };
         });
         const label = orderLabel(legs);
         openThesisModal({
@@ -17197,9 +18016,9 @@ Reading these two parts tells Maria what she is really buying before she clicks.
               delta += L.side * L.qty;
               continue;
             }
-            const q = market.optQuote(pos.sym, L.strike, L.expDay, L.kind);
-            delta += L.side * L.qty * 100 * q.delta;
-            theta += L.side * L.qty * 100 * q.theta;
+            const q2 = market.optQuote(pos.sym, L.strike, L.expDay, L.kind);
+            delta += L.side * L.qty * 100 * q2.delta;
+            theta += L.side * L.qty * 100 * q2.theta;
           }
           const closeBtn = el("button", { class: "btn sm", onclick: () => {
             const entry = entryForPosition(pos.id);
@@ -17386,8 +18205,8 @@ Reading these two parts tells Maria what she is really buying before she clicks.
           book.push({ pos, kind: "stock", side: l.side, qty: l.qty, S0: S02 });
           continue;
         }
-        const q = optOf(pos.sym, l.strike, l.expDay, l.kind);
-        if (!q || q.iv == null || !isFinite(q.iv) || !S02) continue;
+        const q2 = optOf(pos.sym, l.strike, l.expDay, l.kind);
+        if (!q2 || q2.iv == null || !isFinite(q2.iv) || !S02) continue;
         book.push({
           pos,
           kind: l.kind,
@@ -17395,9 +18214,9 @@ Reading these two parts tells Maria what she is really buying before she clicks.
           qty: l.qty,
           S0: S02,
           strike: l.strike,
-          iv: q.iv,
-          dte: q.dte,
-          basePx: price({ S: S02, K: l.strike, T: q.dte / TRADING_YEAR, v: q.iv, type: l.kind })
+          iv: q2.iv,
+          dte: q2.dte,
+          basePx: price({ S: S02, K: l.strike, T: q2.dte / TRADING_YEAR, v: q2.iv, type: l.kind })
         });
       }
     }
@@ -17598,8 +18417,8 @@ Reading these two parts tells Maria what she is really buying before she clicks.
         else omitted++;
         continue;
       }
-      const q = optMap.get(`${rp.sym}|${leg.expDay}|${leg.strike}|${leg.kind}`);
-      if (S2 && q && q.iv != null && isFinite(q.iv)) clean.push(rp);
+      const q2 = optMap.get(`${rp.sym}|${leg.expDay}|${leg.strike}|${leg.kind}`);
+      if (S2 && q2 && q2.iv != null && isFinite(q2.iv)) clean.push(rp);
       else omitted++;
     }
     return {
@@ -18800,9 +19619,9 @@ Reading these two parts tells Maria what she is really buying before she clicks.
       });
       root.appendChild(listEl);
       function renderEntries(query) {
-        const q = String(query || "").trim().toLowerCase();
-        const filtered = q ? entries2.filter((item) => item.term.toLowerCase().includes(q)) : entries2;
-        countEl.textContent = q ? `${filtered.length} of ${entries2.length} terms` : `${entries2.length} terms`;
+        const q2 = String(query || "").trim().toLowerCase();
+        const filtered = q2 ? entries2.filter((item) => item.term.toLowerCase().includes(q2)) : entries2;
+        countEl.textContent = q2 ? `${filtered.length} of ${entries2.length} terms` : `${entries2.length} terms`;
         listEl.innerHTML = "";
         if (!filtered.length) {
           listEl.appendChild(
